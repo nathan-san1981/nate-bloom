@@ -27,7 +27,7 @@ export function fromListing(names, base) {
     if (!AUDIO.test(name)) continue;
     const stem = name.replace(AUDIO, '');
     let key = stem, kind = 'original';
-    const m = stem.match(/^(.*?)\s+-\s+(vocals|instrumental|drums|bass|other)$/i);
+    const m = stem.match(/^(.*?)\s+-\s+(vocals|instrumental|drums|bass|other|guitar|piano)$/i);
     if (m) { key = m[1]; kind = m[2].toLowerCase(); }
     let s = songs.get(key);
     if (!s) { s = { id: slug(key), ...splitName(key), files: {}, bpm: 0, key: '', firstDownbeat: 0, lufs: {} }; songs.set(key, s); }
