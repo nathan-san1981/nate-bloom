@@ -364,7 +364,7 @@ function createWindow() {
     win.webContents.on("did-finish-load", () => {
       padKey = "";
       if (!padPage()) return;
-      win.webContents.executeJavaScript(`(() => { if (window.__nbPadQr || location.pathname.endsWith("/box/players.html")) return;   // (Players shows its own big code)
+      win.webContents.executeJavaScript(`(() => { if (window.__nbPadQr || location.pathname.endsWith("/box/players.html") || location.pathname.endsWith("/box/cluster.html")) return;   // (Players shows its own big code)
         const c = document.createElement("div"); c.id = "nbPadQr";
         c.style.cssText = "position:fixed;right:14px;bottom:14px;z-index:2147483646;width:150px;padding:10px;border-radius:14px;background:rgba(20,21,26,.92);border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 24px rgba(0,0,0,.45);font:600 13px Inter,system-ui,sans-serif;color:#fff;text-align:center;display:none;pointer-events:none";
         document.documentElement.appendChild(c);
@@ -500,7 +500,7 @@ ipcMain.handle("nb:box-status", async () => BOX ? boxStatus() : null);
 // screen. Games reboots into the Batocera USB stick (the box boots USB first, then the card).
 const BOX_APPS = process.env.NB_BOX_APPS || "/opt/nb-box/apps";
 const BOX_RUN = process.env.NB_BOX_RUN || "/run/nb-box";
-const BOX_PAGES = { home: "/box/home.html", bloom: "/?box=1", keys: "/box/keys/index.html?box=1", listen: "/box/listen.html", radio: "/box/radio.html", sheets: "/box/sheets.html", retro: "/box/retro.html", players: "/box/players.html" };
+const BOX_PAGES = { home: "/box/home.html", bloom: "/?box=1", keys: "/box/keys/index.html?box=1", listen: "/box/listen.html", radio: "/box/radio.html", sheets: "/box/sheets.html", retro: "/box/retro.html", players: "/box/players.html", cluster: "/box/cluster.html" };
 const BOX_OUT = { stream: "/usr/bin/moonlight-qt", media: "/usr/bin/kodi" };
 const RETROARCH = "/usr/bin/retroarch", CORES = "/usr/lib/aarch64-linux-gnu/libretro";
 const SHEETS_DIR = path.join(app.getPath("home"), "Sheets"), ROMS_DIR = path.join(app.getPath("home"), "ROMs");
@@ -542,6 +542,7 @@ async function boxApps() {
     retro: hasFile(path.join(BOX_APPS, "retro.html")) && hasFile(RETROARCH), players: hasFile(path.join(BOX_APPS, "players.html")),
     stream: hasFile(BOX_OUT.stream), media: hasFile(BOX_OUT.media), games: await gameStick(),
     soundmap: !!SOUNDMAP && hasFile(path.join(SOUNDMAP_DIR, "app", "box-server.py")),
+    cluster: hasFile(path.join(BOX_APPS, "cluster.html")),
     start: boxConf("START") || "ask", last: boxLast,
   };
 }
@@ -885,6 +886,19 @@ async function boxApi(req, ep) {
     if (ep === "sink") { const id = parseInt(body && body.id, 10); if (!(id > 0)) return J(null);
       const ok = await new Promise(res => execFile("wpctl", ["set-default", String(id)], { timeout: 5000 }, err => res(!err))); return J(ok ? { ok: true } : null); }
     if (ep === "app") { const to = body && body.to === "home" ? "home" : body && body.to === "keys" ? "keys" : "bloom"; setTimeout(() => boxGo(to), 50); return J({ ok: true }); }
+    // (box) Cluster: the Tandem dashboard's state (TANDEM= in /etc/nb-box.conf, default the beelink over Tailscale), look only
+    if (ep === "cluster") { const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, "");
+      const r = await net.fetch(T + "/api/state", { cache: "no-store", signal: AbortSignal.timeout(6000) }); if (!r.ok) return J({ ok: false, error: "tandem " + r.status }, 502);
+      return J(await r.json()); }
+    // (box) Cluster controls: only the dashboard's own buttons (job retry/cancel, one machine's Play mode, pause all, drop folders)
+    if (ep === "cluster/act" && body) { const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, ""); let pth = "", send = {};
+      if (body.do === "job" && /^\d+$/.test(String(body.id)) && (body.act === "retry" || body.act === "cancel")) pth = "/api/job/" + body.id + "/" + body.act;
+      else if (body.do === "hold" && typeof body.node === "string" && body.node) { pth = "/api/hold"; send = { node: body.node, on: !!body.on }; }
+      else if (body.do === "pause") { pth = "/api/pause"; send = { on: !!body.on }; }
+      else if (body.do === "intake") { pth = "/api/intake"; send = { on: !!body.on }; }
+      else return J({ ok: false, error: "not allowed" }, 400);
+      const r = await net.fetch(T + pth, { method: "POST", headers: { "Content-Type": "application/json", "X-Tandem-UI": "1" }, body: JSON.stringify(send), signal: AbortSignal.timeout(15000) });
+      let o = {}; try { o = await r.json(); } catch (e) {} return J(r.ok ? Object.assign({ ok: true }, o) : { ok: false, error: o.error || "tandem " + r.status }, r.ok ? 200 : 502); }
     if (ep === "power") { const a = body && body.action === "shutdown" ? "shutdown" : "reboot"; return J(await boxRun([a])); }
   } catch (e) { return J({ ok: false, error: String(e.message || e) }, 500); }
   return J({ ok: false, error: "unknown" }, 404);

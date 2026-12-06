@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Cluster</title>
+<style>
+/* Nate Bloom Box: Cluster monitor + control (box/apps/cluster.html, served as /box/cluster.html). Reads the Tandem dashboard
+   (beelink :8740, over Tailscale) through the app's /api/cluster; buttons go through /api/cluster/act, which passes on only the
+   dashboard's own actions: job retry/cancel, one machine's Play mode, pause all, drop folders. Drawn for 960 x 540. */
+:root { --bg: #0f1013; --tile: #1a1c21; --tile2: #22252c; --line: #2c2f37; --ink: #f2efe8; --ink2: #a4a7ae; --ink3: #74777e; --acc: #c9b6ff; --ok: #6fd3a0; --warn: #f0a05a; --bad: #ff7b7b; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, "Noto Sans", sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; }
+#top { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+#top .t { font-size: 19px; font-weight: 700; }
+#top .sp { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--tile); font-size: 13px; color: var(--ink2); white-space: nowrap; }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+.ib { width: 44px; height: 44px; border-radius: 12px; border: 0; background: var(--tile); display: grid; place-items: center; cursor: pointer; }
+.ib svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#main { position: absolute; left: 14px; right: 14px; top: 64px; bottom: 12px; display: flex; gap: 12px; }
+#machines { width: 430px; flex: none; display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; }
+.m { background: var(--tile); border-radius: 16px; padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; gap: 5px; min-height: 0; border-left: 5px solid var(--ink3); }
+.m.busy { border-left-color: var(--acc); } .m.idle { border-left-color: var(--ok); } .m.away { border-left-color: var(--warn); } .m.gone { border-left-color: var(--bad); opacity: .7; }
+.m .r1 { display: flex; align-items: baseline; gap: 8px; }
+.m .n { font-size: 17px; font-weight: 700; }
+.m .st { font-size: 13px; color: var(--ink2); }
+.m .tp { margin-left: auto; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--ink2); }
+.m .tp.hot { color: var(--warn); } .m .tp.vhot { color: var(--bad); }
+.m .why { font-size: 12px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slots { display: flex; gap: 6px; flex-wrap: wrap; }
+.s { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--tile2); color: var(--ink2); white-space: nowrap; }
+.s.on { background: #2a2540; color: var(--acc); }
+#right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.box { background: var(--tile); border-radius: 16px; padding: 10px 14px; min-height: 0; display: flex; flex-direction: column; }
+.box h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); font-weight: 650; display: flex; gap: 8px; }
+.box h2 b { color: var(--ink2); }
+#jobsBox { flex: 1; }
+#jobs, #warns { overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; }
+#jobs::-webkit-scrollbar, #warns::-webkit-scrollbar { display: none; }
+.j { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: var(--tile2); }
+.j .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ink3); }
+.j.running .dot { background: var(--acc); box-shadow: 0 0 8px var(--acc); } .j.held .dot { background: var(--bad); } .j.idle .dot, .j.waiting .dot { background: var(--warn); }
+.j .tx { min-width: 0; flex: 1; }
+.j .nm { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.j .sub { font-size: 11.5px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.j .age { font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; flex: none; }
+#warnBox { max-height: 132px; }
+.w { font-size: 12.5px; color: var(--warn); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lt { font-size: 12.5px; color: var(--ink2); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .lt.no { color: var(--warn); } .lt i { font-style: normal; color: var(--ink3); font-variant-numeric: tabular-nums; margin-right: 6px; }
+.j.running { background: #232036; } .j.running .nm { font-size: 15px; }
+.sec { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); font-weight: 650; margin: 4px 2px 0; }
+.empty { font-size: 13px; color: var(--ink3); padding: 6px 2px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--tile2); color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.btn.on { background: #2a2540; color: var(--acc); } .btn.stop { background: #3a2222; color: var(--bad); }
+.m, .j { cursor: pointer; } .m:active, .j:active { filter: brightness(1.2); }
+#sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 9; }
+#sheet.on { display: flex; }
+#sheet .pan { width: 620px; max-width: 94vw; background: #17191e; border: 1px solid var(--line); border-radius: 20px 20px 0 0; padding: 18px 20px 20px; }
+#sheet .h { font-size: 18px; font-weight: 700; } #sheet .sub2 { font-size: 13px; color: var(--ink2); margin: 4px 0 14px; line-height: 1.4; max-height: 60px; overflow: hidden; }
+#sheet .acts { display: flex; gap: 10px; flex-wrap: wrap; } #sheet .acts .btn { height: 50px; font-size: 16px; padding: 0 22px; border-radius: 14px; }
+#toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #2a2d35; color: var(--ink); padding: 10px 18px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+#toast.on { opacity: 1; }
+#off { position: absolute; inset: 64px 14px 12px; display: none; place-items: center; text-align: center; background: var(--bg); color: var(--ink2); font-size: 16px; line-height: 1.6; }
+#off.on { display: grid; }
+</style>
+</head>
+<body>
+<div id="top">
+  <button class="ib" id="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg></button>
+  <span class="t">Cluster</span>
+  <span class="chip" id="sum">…</span>
+  <span class="sp"></span>
+  <button class="chip warn" id="wchip" style="display:none;border:0;cursor:pointer"></button>
+  <button class="btn" id="intake">Drop folders …</button>
+  <button class="btn" id="pauseAll">Pause all</button>
+  <span class="chip" id="age" title="" style="display:none">connecting…</span>
+</div>
+<div id="main">
+  <div id="machines"></div>
+  <div id="right">
+    <div class="box" id="jobsBox"><h2>Working on now <b id="jc"></b></h2><div id="jobs"></div></div>
+    <div class="box" id="warnBox"><h2 id="lh">Just finished</h2><div id="warns"></div></div>
+  </div>
+</div>
+<div id="off"><div>Can't reach the cluster right now.<br><small>The box needs Wi-Fi and Tailscale; the beelink must be on. Trying again every few seconds.</small></div></div>
+<div id="sheet"><div class="pan"><div class="h"></div><div class="sub2"></div><div class="acts"></div></div></div>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const B = window.NBBox;
+$("#home").onclick = () => { if (B && B.go) B.go("home"); else location.href = "home.html"; };
+addEventListener("keydown", e => { if (e.key === "Escape" || e.key === "Backspace") $("#home").click(); });
+const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? Math.round(s) + "s" : s < 3600 ? Math.round(s / 60) + "m" : s < 86400 ? (s / 3600).toFixed(1) + "h" : Math.round(s / 86400) + "d"; };
+const short = n => String(n || "").replace(/\.tailcc6b31\.ts\.net$/, "").replace(/^slot\d+@/, "");
+const card = c => String(c || "").replace(/^NVIDIA GeForce /, "");
+const ORDER = { running: 0, idle: 1, waiting: 1, held: 2 };
+let last = 0, fails = 0, showWarn = false;
+$("#wchip").onclick = () => { showWarn = !showWarn; if (window.__d) draw(window.__d); };
+
+function draw(d) {
+  const ms = d.machines || [], jobs = (d.jobs || []).slice().sort((a, b) => (ORDER[a.state] ?? 3) - (ORDER[b.state] ?? 3) || b.since - a.since);
+  const running = jobs.filter(j => j.state === "running").length, held = jobs.filter(j => j.state === "held").length, waiting = jobs.length - running - held;
+  const bad = (d.health || []).filter(h => !h.ok);
+  const sum = $("#sum"); sum.textContent = running + " running · " + waiting + " waiting" + (held ? " · " + held + " stuck" : "");
+  sum.className = "chip " + (held || bad.length ? "warn" : "ok");
+  const ib = $("#intake"); ib.textContent = "Drop folders: " + (d.intake ? "on" : "off"); ib.classList.toggle("on", !!d.intake);
+  const allHeld = ms.length && ms.every(m => m.hold); const pb = $("#pauseAll"); pb.textContent = allHeld ? "▶ Resume all" : "⏸ Pause all"; pb.classList.toggle("stop", !allHeld); pb.classList.toggle("on", !!allHeld);
+  $("#machines").innerHTML = ms.map(m => {
+    const sl = m.slots || [], busy = sl.some(s => s.activity === "Busy" || s.state === "Claimed");
+    const away = m.hold || m.outside, gone = !sl.length;
+    const cls = gone ? "gone" : away ? "away" : busy ? "busy" : "idle";
+    const st = gone ? "not answering" : m.outside ? "lent out" + (m.outside_kind ? " (" + m.outside_kind + ")" : "") : m.hold ? "on hold" : busy ? "working" : "ready";
+    const t = m.temp, tc = t >= 85 ? "vhot" : t >= 78 ? "hot" : "";
+    const slots = sl.map(s => { const on = s.activity === "Busy" || s.state === "Claimed"; const j = jobs.find(j => j.state === "running" && short(j.where) === short(m.node));
+      return `<span class="s${on ? " on" : ""}">${esc(s.card ? card(s.card) : "CPU")}${on ? " · busy" : ""}</span>`; }).join("");
+    return `<div class="m ${cls}" data-node="${esc(m.node)}" data-hold="${m.hold ? 1 : ""}"><div class="r1"><span class="n">${esc(short(m.node))}</span><span class="st">${esc(st)}</span>${t != null ? `<span class="tp ${tc}">${Math.round(t)}°C</span>` : ""}</div>
+      ${slots ? `<div class="slots">${slots}</div>` : ""}<div class="why">${esc(m.why || "")}</div></div>`;
+  }).join("");
+  $("#jc").textContent = running ? running : "";
+  window.__d = d;
+  const row = j => {
+    const where = j.state === "running" ? "on " + short(j.where) : j.state === "held" ? "stuck" + (j.tries ? " after " + j.tries + " tries" : "") : "waiting its turn";
+    const why = j.state === "held" && j.why ? " — " + j.why.replace(/^Error from [^:]+: /, "") : "";
+    const m = ms.find(m => short(m.node) === short(j.where)), cards = m ? (m.slots || []).filter(s => s.card).map(s => card(s.card)) : [];
+    const on = j.state === "running" && cards.length === 1 ? " (" + cards[0] + ")" : "";
+    return `<div class="j ${esc(j.state)}" data-id="${j.id}"><span class="dot"></span><div class="tx"><div class="nm">${esc(j.name || j.type)}</div><div class="sub">${esc(j.type)} · ${esc(where + on + why)}</div></div><span class="age">${j.since ? (j.state === "running" ? "for " : "") + ago(j.since) : ""}</span></div>`;
+  };
+  const now = jobs.filter(j => j.state === "running"), rest = jobs.filter(j => j.state !== "running");
+  $("#jobs").innerHTML = (now.length ? now.map(row).join("") : `<div class="empty">Nothing running right now. All quiet.</div>`)
+    + (rest.length ? `<div class="sec">Waiting / stuck</div>` + rest.map(row).join("") : "");
+  const wc = $("#wchip"); wc.style.display = bad.length ? "" : "none"; wc.textContent = "⚠ " + bad.length + " need" + (bad.length === 1 ? "s" : "") + " a look";
+  if (!bad.length) showWarn = false;
+  $("#lh").textContent = showWarn ? "Needs a look (tap ⚠ to go back)" : "Just finished";
+  if (showWarn) $("#warns").innerHTML = bad.map(h => `<div class="w">${esc(h.text)}</div>`).join("");
+  else { const acts = (d.activity || []).filter(a => / (Done|Not done) \(/.test(a)).slice(-4).reverse().map(a => { const m = /^\d{4}-\d\d-\d\d (\d\d:\d\d):\d\d (.*)$/.exec(a) || [0, "", a];
+      const t = m[2].replace(/ -> \/.*$/, "").replace(/^Done \(([^)]+)\): /, "✓ $1 · ").replace(/^Not done \(([^)]+)\): /, "✗ $1 · ");
+      return `<div class="lt${/^✗/.test(t) ? " no" : ""}"><i>${esc(m[1])}</i>${esc(t)}</div>`; });
+    $("#warns").innerHTML = acts.length ? acts.join("") : `<div class="empty">Nothing finished lately.</div>`; }
+}
+
+async function tick() {
+  try {
+    const r = await fetch("/api/cluster", { cache: "no-store" }); if (!r.ok) throw new Error(r.status);
+    const d = await r.json(); if (!d || d.ok === false) throw new Error(d && d.error);
+    draw(d); last = Date.now(); fails = 0; $("#off").classList.remove("on");
+  } catch (e) { if (++fails >= 3) $("#off").classList.add("on"); }
+}
+setInterval(() => { $("#age").textContent = last ? "updated " + ago(last / 1000) + " ago" : "connecting…"; }, 1000);
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 3200); }
+async function act(o, okMsg) {
+  closeSheet(); toast("Sending…");
+  try { const r = await fetch("/api/cluster/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) });
+    const d = await r.json().catch(() => ({}));
+    const bad = Object.entries(d.failed || {}).map(([n, w]) => n + ": " + w).join("; ");
+    toast(!r.ok || d.ok === false ? "Didn't work: " + (d.error || r.status) : bad ? "Not changed: " + bad : okMsg);
+  } catch (e) { toast("Didn't work: " + e.message); }
+  tick();
+}
+function sheet(title, sub, buttons) {
+  const sh = $("#sheet"); sh.querySelector(".h").textContent = title; sh.querySelector(".sub2").textContent = sub || "";
+  const box = sh.querySelector(".acts"); box.innerHTML = "";
+  buttons.concat([{ t: "Close", f: closeSheet }]).forEach(b => { const e = document.createElement("button"); e.className = "btn" + (b.c ? " " + b.c : ""); e.textContent = b.t;
+    e.onclick = ev => { ev.stopPropagation(); if (b.sure && !e.dataset.armed) { e.dataset.armed = 1; e.textContent = "Tap again: " + b.t; return; } b.f(); }; box.appendChild(e); });
+  sh.classList.add("on");
+}
+function closeSheet() { $("#sheet").classList.remove("on"); }
+$("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
+$("#intake").onclick = () => { const on = !(window.__d && __d.intake);
+  sheet("Drop folders " + (on ? "on" : "off") + "?", on ? "Files dropped in the Tandem folders get picked up and turned into jobs again." : "New files in the drop folders are left alone until you turn this back on. Jobs already in line keep going.",
+    [{ t: on ? "Turn on" : "Turn off", c: on ? "on" : "stop", f: () => act({ do: "intake", on }, "Drop folders " + (on ? "on" : "off")) }]); };
+$("#pauseAll").onclick = () => { const ms = (window.__d && __d.machines) || [], on = !(ms.length && ms.every(m => m.hold));
+  sheet(on ? "Pause the whole cluster?" : "Resume the whole cluster?", on ? "Play mode on every machine: nothing new starts, and running jobs go back in line (nothing is lost)." : "Every machine takes jobs again.",
+    [{ t: on ? "⏸ Pause all" : "▶ Resume all", c: on ? "stop" : "on", sure: on, f: () => act({ do: "pause", on }, on ? "Cluster paused" : "Cluster resumed") }]); };
+$("#machines").onclick = e => { const m = e.target.closest(".m"); if (!m) return; const node = m.dataset.node, held = !!m.dataset.hold, nm = short(node);
+  sheet(nm, held ? nm + " is in Play mode: it takes no jobs." : nm + " takes jobs. Play mode stops new ones and sends its running jobs back in line.",
+    [{ t: held ? "▶ Take jobs again" : "⏸ Play mode", c: held ? "on" : "stop", f: () => act({ do: "hold", node, on: !held }, nm + (held ? " takes jobs again" : " is in Play mode")) }]); };
+$("#jobs").onclick = e => { const r = e.target.closest(".j"); if (!r) return; const j = ((window.__d && __d.jobs) || []).find(x => String(x.id) === r.dataset.id); if (!j) return;
+  const b = []; if (j.state === "held") b.push({ t: "↻ Retry", c: "on", f: () => act({ do: "job", id: j.id, act: "retry" }, "Job " + j.id + " sent to retry") });
+  b.push({ t: "✕ Cancel job", c: "stop", sure: true, f: () => act({ do: "job", id: j.id, act: "cancel" }, "Job " + j.id + " cancelled") });
+  sheet(j.name || j.type, j.type + " · job " + j.id + " · " + j.state + (j.where ? " on " + short(j.where) : "") + (j.why ? " — " + j.why : "") + (j.state !== "held" ? "" : "") + "  A cancelled dropped file goes to \"Not done\".", b); };
+tick(); setInterval(tick, 4000);
+</script>
+</body>
+</html>
