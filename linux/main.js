@@ -437,7 +437,7 @@ function createWindow() {
     setInterval(async () => {
       if (!win || win.isDestroyed()) return;
       let u = ""; try { u = win.webContents.getURL(); } catch (e) { return; }
-      const here = u.startsWith(ORIGIN + "/box/") && !u.startsWith(ORIGIN + "/box/keys/");
+      const here = u.startsWith(ORIGIN + "/box/") && !u.startsWith(ORIGIN + "/box/keys/") && !u.startsWith(ORIGIN + "/box/cluster.html");   // (Cluster is a monitor: it stays awake)
       let padIdle = Infinity;
       try { const r = await net.fetch("http://127.0.0.1:8810/api/state", { cache: "no-store" }); if (r.ok) { const st = await r.json(); if (typeof st.idle === "number") padIdle = st.idle; } } catch (e) {}
       const idleS = Math.min((Date.now() - lastInput) / 1000, padIdle);
@@ -482,7 +482,7 @@ function createWindow() {
 // (box) what only the Box asks of the computer: temperature, power, Wi-Fi, shutdown. Everything that needs root goes
 // through one small script (box/nb-box-helper, allowed for the box's user by sudoers) and only with the actions it knows.
 const BOX_ACTIONS = new Set(["shutdown", "reboot", "wifi-on", "wifi-off", "rotate-90", "rotate-270", "scale-auto", "scale-125", "scale-133", "scale-150", "restart-app",
-  "bt-on", "bt-list", "bt-scan", "cpu-fast", "cpu-save", "screen-off", "screen-on", "start-ask", "start-bloom", "start-keys", "start-listen", "start-stream"]);
+  "bt-on", "bt-list", "bt-scan", "cpu-fast", "cpu-save", "screen-off", "screen-on", "start-ask", "start-bloom", "start-keys", "start-listen", "start-stream", "start-cluster"]);
 const boxRun = args => new Promise(res => execFile("sudo", ["-n", BOX_HELPER, ...args], { timeout: 120000 }, (err, out, errOut) => res({ ok: !err, out: String(out || "").trim(), error: err ? String(errOut || err.message || err).trim() : "" })));
 async function boxStatus() {
   const s = { temp: null, throttled: null, undervolt: false, hot: false, wifi: null, output: null };
