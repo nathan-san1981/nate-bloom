@@ -5,150 +5,253 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Cluster</title>
 <style>
-/* Nate Bloom Box: Cluster monitor + control (box/apps/cluster.html, served as /box/cluster.html). Reads the Tandem dashboard
-   (beelink :8740, over Tailscale) through the app's /api/cluster; buttons go through /api/cluster/act, which passes on only the
-   dashboard's own actions: job retry/cancel, one machine's Play mode, pause all, drop folders. Drawn for 960 x 540. */
-:root { --bg: #0f1013; --tile: #1a1c21; --tile2: #22252c; --line: #2c2f37; --ink: #f2efe8; --ink2: #a4a7ae; --ink3: #74777e; --acc: #c9b6ff; --ok: #6fd3a0; --warn: #f0a05a; --bad: #ff7b7b; }
+/* Nate Bloom Box: Cluster monitor + control (box/apps/cluster.html, served as /box/cluster.html). Read from 2.5 feet away
+   on the 5" screen, so the text is big (main 34 px, small 26 px, numbers 48 px at the 960 x 540 page) and the information
+   is split into four tabs: Jobs, Computers, Done, Controls. Every state is written in words; colour only repeats it.
+   Data: the Tandem dashboard (beelink :8740, over Tailscale) via the app's /api/cluster, plus, when it runs, the look-only
+   cluster-detail helper (beelink :8742: time left, each card's use, load, memory). Buttons go through /api/cluster/act,
+   which passes on only the dashboard's own actions: job retry/cancel, one machine's Play mode, pause all, drop folders. */
+:root { --bg: #0f1013; --tile: #1a1c21; --tile2: #24272e; --line: #2c2f37; --ink: #f4f1ea; --ink2: #b9bcc3; --ink3: #8a8d94; --acc: #c9b6ff; --ok: #6fd3a0; --warn: #f0a05a; --bad: #ff7b7b; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { zoom: .6; }   /* size knob: 1 = very big, .75 = big, .6 = what Nathan picked ("more data, smaller") */
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, "Noto Sans", sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; }
-#top { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); }
-#top .t { font-size: 19px; font-weight: 700; }
-#top .sp { flex: 1; }
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--tile); font-size: 13px; color: var(--ink2); white-space: nowrap; }
-.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
-.ib { width: 44px; height: 44px; border-radius: 12px; border: 0; background: var(--tile); display: grid; place-items: center; cursor: pointer; }
-.ib svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#main { position: absolute; left: 14px; right: 14px; top: 64px; bottom: 12px; display: flex; gap: 12px; }
-#machines { width: 430px; flex: none; display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; }
-.m { background: var(--tile); border-radius: 16px; padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; gap: 5px; min-height: 0; border-left: 5px solid var(--ink3); }
-.m.busy { border-left-color: var(--acc); } .m.idle { border-left-color: var(--ok); } .m.away { border-left-color: var(--warn); } .m.gone { border-left-color: var(--bad); opacity: .7; }
-.m .r1 { display: flex; align-items: baseline; gap: 8px; }
-.m .n { font-size: 17px; font-weight: 700; }
-.m .st { font-size: 13px; color: var(--ink2); }
-.m .tp { margin-left: auto; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--ink2); }
-.m .tp.hot { color: var(--warn); } .m .tp.vhot { color: var(--bad); }
-.m .why { font-size: 12px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.slots { display: flex; gap: 6px; flex-wrap: wrap; }
-.s { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--tile2); color: var(--ink2); white-space: nowrap; }
-.s.on { background: #2a2540; color: var(--acc); }
-#right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.box { background: var(--tile); border-radius: 16px; padding: 10px 14px; min-height: 0; display: flex; flex-direction: column; }
-.box h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); font-weight: 650; display: flex; gap: 8px; }
-.box h2 b { color: var(--ink2); }
-#jobsBox { flex: 1; }
-#jobs, #warns { overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; }
-#jobs::-webkit-scrollbar, #warns::-webkit-scrollbar { display: none; }
-.j { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: var(--tile2); }
-.j .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ink3); }
-.j.running .dot { background: var(--acc); box-shadow: 0 0 8px var(--acc); } .j.held .dot { background: var(--bad); } .j.idle .dot, .j.waiting .dot { background: var(--warn); }
-.j .tx { min-width: 0; flex: 1; }
-.j .nm { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.j .sub { font-size: 11.5px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.j .age { font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; flex: none; }
-#warnBox { max-height: 132px; }
-.w { font-size: 12.5px; color: var(--warn); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.lt { font-size: 12.5px; color: var(--ink2); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .lt.no { color: var(--warn); } .lt i { font-style: normal; color: var(--ink3); font-variant-numeric: tabular-nums; margin-right: 6px; }
-.j.running { background: #232036; } .j.running .nm { font-size: 15px; }
-.sec { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); font-weight: 650; margin: 4px 2px 0; }
-.empty { font-size: 13px; color: var(--ink3); padding: 6px 2px; }
-.btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--tile2); color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.btn.on { background: #2a2540; color: var(--acc); } .btn.stop { background: #3a2222; color: var(--bad); }
-.m, .j { cursor: pointer; } .m:active, .j:active { filter: brightness(1.2); }
-#sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 9; }
+/* top: Home + four big tabs */
+#top { height: 76px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 2px solid var(--line); }
+#home { width: 64px; height: 60px; border-radius: 14px; border: 0; background: var(--tile); display: grid; place-items: center; cursor: pointer; flex: none; }
+#home svg { width: 32px; height: 32px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tab { flex: 1; height: 60px; border: 0; border-radius: 14px; background: var(--tile); font-size: 27px; font-weight: 700; color: var(--ink2); cursor: pointer; white-space: nowrap; padding: 0 6px; }
+.tab.on { background: var(--acc); color: #15131c; }
+.tab .badge { display: inline-block; min-width: 34px; padding: 0 8px; margin-left: 6px; border-radius: 999px; background: rgba(0,0,0,.25); font-size: 23px; line-height: 34px; }
+.tab.alert:not(.on) { color: var(--warn); }
+#pane { position: absolute; left: 0; right: 0; top: 78px; bottom: 0; overflow-y: auto; scrollbar-width: none; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+#pane::-webkit-scrollbar { display: none; }
+/* state words */
+.pill { display: inline-flex; align-items: center; height: 38px; padding: 0 12px; border-radius: 9px; font-size: 22px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; flex: none; }
+.p-work { background: #2f2950; color: var(--acc); } .p-free { background: #1c3a2b; color: var(--ok); } .p-play { background: #45321c; color: var(--warn); }
+.p-gone, .p-stuck { background: #4a2626; color: var(--bad); } .p-wait { background: #33363f; color: var(--ink2); }
+.card { background: var(--tile); border-radius: 18px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; flex: none; cursor: pointer; }
+.card:active { filter: brightness(1.25); }
+.r1 { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.big { font-size: 34px; font-weight: 750; line-height: 1.15; }
+.nm { min-width: 0; flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sm { font-size: 26px; color: var(--ink2); line-height: 1.3; }
+.sm b { color: var(--ink); font-weight: 700; }
+.num { font-size: 48px; font-weight: 800; letter-spacing: -.01em; line-height: 1; }
+.bar { height: 16px; border-radius: 8px; background: #30333b; overflow: hidden; } .bar b { display: block; height: 100%; background: var(--acc); border-radius: 8px; }
+.bar.over b { background: var(--warn); }
+.strip { display: flex; gap: 10px; flex-wrap: wrap; flex: none; }
+.strip .s { background: var(--tile); border-radius: 14px; padding: 10px 16px; display: flex; flex-direction: column; min-width: 150px; flex: 1; }
+.strip .s .v { font-size: 40px; font-weight: 800; line-height: 1.05; } .strip .s .l { font-size: 22px; color: var(--ink2); }
+.strip .s.bad .v { color: var(--warn); }
+.facts { font-size: 24px; color: var(--ink3); line-height: 1.3; } .facts b { color: var(--ink2); font-weight: 650; }
+.empty { font-size: 30px; color: var(--ink3); padding: 30px 10px; text-align: center; }
+.sec { font-size: 24px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); margin: 6px 4px -2px; }
+/* computers: one per row, big */
+.tp { margin-left: auto; font-size: 30px; font-weight: 700; color: var(--ink2); white-space: nowrap; }
+.tp.hot { color: var(--warn); } .tp.vhot { color: var(--bad); }
+.sl { background: var(--tile2); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; }
+.sl .k { font-size: 28px; font-weight: 750; display: flex; align-items: center; gap: 12px; }
+.sl .k .gs { margin-left: auto; font-size: 26px; font-weight: 700; color: var(--ink2); white-space: nowrap; }
+.sl .k .wh { font-size: 26px; font-weight: 500; color: var(--ink2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter { height: 12px; border-radius: 6px; background: #33363f; overflow: hidden; } .meter b { display: block; height: 100%; background: var(--acc); }
+/* done list */
+.lt { font-size: 28px; line-height: 1.3; padding: 10px 14px; background: var(--tile); border-radius: 14px; display: flex; gap: 14px; }
+.lt i { font-style: normal; color: var(--ink3); font-variant-numeric: tabular-nums; flex: none; }
+.lt .no { color: var(--warn); }
+.lt span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* controls */
+.ctl { display: flex; align-items: center; gap: 14px; background: var(--tile); border-radius: 18px; padding: 14px 18px; }
+.ctl .tx { flex: 1; min-width: 0; }
+.bt { height: 72px; padding: 0 26px; border-radius: 16px; border: 0; font-size: 28px; font-weight: 800; cursor: pointer; white-space: nowrap; background: var(--tile2); color: var(--ink); flex: none; }
+.bt.go { background: #2f2950; color: var(--acc); } .bt.stop { background: #4a2626; color: var(--bad); }
+.w { font-size: 26px; line-height: 1.3; color: var(--warn); background: var(--tile); border-radius: 14px; padding: 12px 16px; }
+/* the action sheet */
+#sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-end; justify-content: center; z-index: 9; }
 #sheet.on { display: flex; }
-#sheet .pan { width: 620px; max-width: 94vw; background: #17191e; border: 1px solid var(--line); border-radius: 20px 20px 0 0; padding: 18px 20px 20px; }
-#sheet .h { font-size: 18px; font-weight: 700; } #sheet .sub2 { font-size: 13px; color: var(--ink2); margin: 4px 0 14px; line-height: 1.4; max-height: 60px; overflow: hidden; }
-#sheet .acts { display: flex; gap: 10px; flex-wrap: wrap; } #sheet .acts .btn { height: 50px; font-size: 16px; padding: 0 22px; border-radius: 14px; }
-#toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #2a2d35; color: var(--ink); padding: 10px 18px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+#sheet .pan { width: 100%; background: #17191e; border-top: 2px solid var(--line); border-radius: 24px 24px 0 0; padding: 20px 22px 22px; }
+#sheet .h { font-size: 34px; font-weight: 800; line-height: 1.15; } #sheet .sub2 { font-size: 26px; color: var(--ink2); margin: 8px 0 18px; line-height: 1.35; max-height: 180px; overflow: hidden; white-space: pre-line; }
+#sheet .acts { display: flex; gap: 14px; flex-wrap: wrap; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #33363f; color: var(--ink); padding: 16px 28px; border-radius: 999px; font-size: 30px; font-weight: 700; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; white-space: nowrap; }
 #toast.on { opacity: 1; }
-#off { position: absolute; inset: 64px 14px 12px; display: none; place-items: center; text-align: center; background: var(--bg); color: var(--ink2); font-size: 16px; line-height: 1.6; }
+#off { position: absolute; inset: 78px 0 0; display: none; place-items: center; text-align: center; background: var(--bg); color: var(--ink2); font-size: 32px; line-height: 1.45; padding: 20px; }
 #off.on { display: grid; }
 </style>
 </head>
 <body>
 <div id="top">
-  <button class="ib" id="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg></button>
-  <span class="t">Cluster</span>
-  <span class="chip" id="sum">…</span>
-  <span class="sp"></span>
-  <button class="chip warn" id="wchip" style="display:none;border:0;cursor:pointer"></button>
-  <button class="btn" id="intake">Drop folders …</button>
-  <button class="btn" id="pauseAll">Pause all</button>
-  <span class="chip" id="age" title="" style="display:none">connecting…</span>
+  <button id="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg></button>
+  <button class="tab" data-t="jobs">Jobs<span class="badge" id="bJobs"></span></button>
+  <button class="tab" data-t="pcs">Computers</button>
+  <button class="tab" data-t="done">Done</button>
+  <button class="tab" data-t="ctl">Controls<span class="badge" id="bCtl" style="display:none"></span></button>
 </div>
-<div id="main">
-  <div id="machines"></div>
-  <div id="right">
-    <div class="box" id="jobsBox"><h2>Working on now <b id="jc"></b></h2><div id="jobs"></div></div>
-    <div class="box" id="warnBox"><h2 id="lh">Just finished</h2><div id="warns"></div></div>
-  </div>
-</div>
-<div id="off"><div>Can't reach the cluster right now.<br><small>The box needs Wi-Fi and Tailscale; the beelink must be on. Trying again every few seconds.</small></div></div>
+<div id="pane"></div>
+<div id="off"><div>Can't reach the cluster right now.<br><span style="font-size:26px">The box needs Wi-Fi and Tailscale, and the beelink must be on. Trying again every few seconds.</span></div></div>
 <div id="sheet"><div class="pan"><div class="h"></div><div class="sub2"></div><div class="acts"></div></div></div>
 <div id="toast"></div>
 <script>
-const $ = s => document.querySelector(s), esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const B = window.NBBox;
-$("#home").onclick = () => { if (B && B.go) B.go("home"); else location.href = "home.html"; };
-addEventListener("keydown", e => { if (e.key === "Escape" || e.key === "Backspace") $("#home").click(); });
-const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? Math.round(s) + "s" : s < 3600 ? Math.round(s / 60) + "m" : s < 86400 ? (s / 3600).toFixed(1) + "h" : Math.round(s / 86400) + "d"; };
+const dur = s => { s = Math.max(0, Math.round(s)); if (s < 60) return s + " s"; if (s < 3600) return Math.round(s / 60) + " min"; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h + " h" + (m ? " " + m + " min" : ""); };
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const short = n => String(n || "").replace(/\.tailcc6b31\.ts\.net$/, "").replace(/^slot\d+@/, "");
 const card = c => String(c || "").replace(/^NVIDIA GeForce /, "");
+const gb = mb => (mb / 1024).toFixed(mb < 10240 ? 1 : 0) + " GB";
 const ORDER = { running: 0, idle: 1, waiting: 1, held: 2 };
-let last = 0, fails = 0, showWarn = false;
-$("#wchip").onclick = () => { showWarn = !showWarn; if (window.__d) draw(window.__d); };
+const TABS = ["jobs", "pcs", "done", "ctl"];
+let tab = localStorage.getItem("nb-cluster-tab") || "jobs", fails = 0;
+if (!TABS.includes(tab)) tab = "jobs";
+
+$("#home").onclick = () => { if (B && B.go) B.go("home"); else location.href = "home.html"; };
+function setTab(t) { tab = t; localStorage.setItem("nb-cluster-tab", t); $("#pane").scrollTop = 0; if (window.__d) draw(window.__d); }
+$$(".tab").forEach(b => b.onclick = () => setTab(b.dataset.t));
+addEventListener("keydown", e => {   // arrows / knob: tabs; up/down scroll; Esc: back
+  if ($("#sheet").classList.contains("on")) { if (e.key === "Escape" || e.key === "Backspace") closeSheet(); return; }
+  const i = TABS.indexOf(tab);
+  if (e.key === "ArrowRight") setTab(TABS[(i + 1) % 4]); else if (e.key === "ArrowLeft") setTab(TABS[(i + 3) % 4]);
+  else if (e.key === "ArrowDown") $("#pane").scrollBy({ top: 200, behavior: "smooth" }); else if (e.key === "ArrowUp") $("#pane").scrollBy({ top: -200, behavior: "smooth" });
+  else if (e.key === "Escape" || e.key === "Backspace") $("#home").click(); else return;
+  e.preventDefault();
+});
+// swipe sideways between tabs
+let sx = null, sy = null;
+$("#pane").addEventListener("touchstart", e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+$("#pane").addEventListener("touchend", e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
+  if (Math.abs(dx) > 120 && Math.abs(dx) > 2 * Math.abs(dy)) { const i = TABS.indexOf(tab); setTab(TABS[(i + (dx < 0 ? 1 : 3)) % 4]); } });
+
+function eta(j, x) {
+  const now = Date.now() / 1000;
+  if (j.state !== "running") return x && x.est_s ? { main: "", line: "takes about " + dur(x.est_s), frac: null } : null;
+  if (!x || !x.est_s) return { main: dur(now - j.since) + " so far", line: "no time estimate for this kind of job", frac: null };
+  const ran = now - x.start, left = x.est_s - ran;
+  const main = left > 60 ? dur(left) + " left" : ran < x.est_s * 1.5 ? "almost done" : "running long";
+  let line = left > 60 ? "done about <b>" + clock(x.start + x.est_s) + "</b>" : "running " + dur(ran);
+  if (x.latest) line += " · latest " + clock(x.latest);
+  return { main, line, frac: Math.min(1, ran / x.est_s), over: left < 0, basis: x.basis };
+}
+
+function jobFacts(j, x) {
+  const f = ["job <b>" + j.id + "</b>"];
+  if (j.state === "running" && j.since) f.push("started <b>" + clock(j.since) + "</b>");
+  if (x && x.queued && x.start) f.push("waited <b>" + dur(x.start - x.queued) + "</b>"); else if (x && x.queued && j.state !== "running") f.push("in line <b>" + dur(Date.now() / 1000 - x.queued) + "</b>");
+  if (j.tries) f.push("tries <b>" + j.tries + "</b>"); else if (x && x.starts > 1) f.push("starts <b>" + x.starts + "</b>");
+  if (x && x.mem_mb) f.push("asks <b>" + gb(x.mem_mb) + "</b> memory" + (x.vram_mb ? " + <b>" + gb(x.vram_mb) + "</b> card" : ""));
+  if (x && x.limit_s) f.push("limit <b>" + dur(x.limit_s) + "</b>");
+  if (x && x.basis && x.est_s) f.push("estimate from " + esc(x.basis));
+  if (x && x.bulk) f.push("batch");
+  return f.join(" · ");
+}
 
 function draw(d) {
-  const ms = d.machines || [], jobs = (d.jobs || []).slice().sort((a, b) => (ORDER[a.state] ?? 3) - (ORDER[b.state] ?? 3) || b.since - a.since);
-  const running = jobs.filter(j => j.state === "running").length, held = jobs.filter(j => j.state === "held").length, waiting = jobs.length - running - held;
-  const bad = (d.health || []).filter(h => !h.ok);
-  const sum = $("#sum"); sum.textContent = running + " running · " + waiting + " waiting" + (held ? " · " + held + " stuck" : "");
-  sum.className = "chip " + (held || bad.length ? "warn" : "ok");
-  const ib = $("#intake"); ib.textContent = "Drop folders: " + (d.intake ? "on" : "off"); ib.classList.toggle("on", !!d.intake);
-  const allHeld = ms.length && ms.every(m => m.hold); const pb = $("#pauseAll"); pb.textContent = allHeld ? "▶ Resume all" : "⏸ Pause all"; pb.classList.toggle("stop", !allHeld); pb.classList.toggle("on", !!allHeld);
-  $("#machines").innerHTML = ms.map(m => {
-    const sl = m.slots || [], busy = sl.some(s => s.activity === "Busy" || s.state === "Claimed");
-    const away = m.hold || m.outside, gone = !sl.length;
-    const cls = gone ? "gone" : away ? "away" : busy ? "busy" : "idle";
-    const st = gone ? "not answering" : m.outside ? "lent out" + (m.outside_kind ? " (" + m.outside_kind + ")" : "") : m.hold ? "on hold" : busy ? "working" : "ready";
-    const t = m.temp, tc = t >= 85 ? "vhot" : t >= 78 ? "hot" : "";
-    const slots = sl.map(s => { const on = s.activity === "Busy" || s.state === "Claimed"; const j = jobs.find(j => j.state === "running" && short(j.where) === short(m.node));
-      return `<span class="s${on ? " on" : ""}">${esc(s.card ? card(s.card) : "CPU")}${on ? " · busy" : ""}</span>`; }).join("");
-    return `<div class="m ${cls}" data-node="${esc(m.node)}" data-hold="${m.hold ? 1 : ""}"><div class="r1"><span class="n">${esc(short(m.node))}</span><span class="st">${esc(st)}</span>${t != null ? `<span class="tp ${tc}">${Math.round(t)}°C</span>` : ""}</div>
-      ${slots ? `<div class="slots">${slots}</div>` : ""}<div class="why">${esc(m.why || "")}</div></div>`;
-  }).join("");
-  $("#jc").textContent = running ? running : "";
   window.__d = d;
-  const row = j => {
-    const where = j.state === "running" ? "on " + short(j.where) : j.state === "held" ? "stuck" + (j.tries ? " after " + j.tries + " tries" : "") : "waiting its turn";
-    const why = j.state === "held" && j.why ? " — " + j.why.replace(/^Error from [^:]+: /, "") : "";
-    const m = ms.find(m => short(m.node) === short(j.where)), cards = m ? (m.slots || []).filter(s => s.card).map(s => card(s.card)) : [];
-    const on = j.state === "running" && cards.length === 1 ? " (" + cards[0] + ")" : "";
-    return `<div class="j ${esc(j.state)}" data-id="${j.id}"><span class="dot"></span><div class="tx"><div class="nm">${esc(j.name || j.type)}</div><div class="sub">${esc(j.type)} · ${esc(where + on + why)}</div></div><span class="age">${j.since ? (j.state === "running" ? "for " : "") + ago(j.since) : ""}</span></div>`;
-  };
-  const now = jobs.filter(j => j.state === "running"), rest = jobs.filter(j => j.state !== "running");
-  $("#jobs").innerHTML = (now.length ? now.map(row).join("") : `<div class="empty">Nothing running right now. All quiet.</div>`)
-    + (rest.length ? `<div class="sec">Waiting / stuck</div>` + rest.map(row).join("") : "");
-  const wc = $("#wchip"); wc.style.display = bad.length ? "" : "none"; wc.textContent = "⚠ " + bad.length + " need" + (bad.length === 1 ? "s" : "") + " a look";
-  if (!bad.length) showWarn = false;
-  $("#lh").textContent = showWarn ? "Needs a look (tap ⚠ to go back)" : "Just finished";
-  if (showWarn) $("#warns").innerHTML = bad.map(h => `<div class="w">${esc(h.text)}</div>`).join("");
-  else { const acts = (d.activity || []).filter(a => / (Done|Not done) \(/.test(a)).slice(-4).reverse().map(a => { const m = /^\d{4}-\d\d-\d\d (\d\d:\d\d):\d\d (.*)$/.exec(a) || [0, "", a];
-      const t = m[2].replace(/ -> \/.*$/, "").replace(/^Done \(([^)]+)\): /, "✓ $1 · ").replace(/^Not done \(([^)]+)\): /, "✗ $1 · ");
-      return `<div class="lt${/^✗/.test(t) ? " no" : ""}"><i>${esc(m[1])}</i>${esc(t)}</div>`; });
-    $("#warns").innerHTML = acts.length ? acts.join("") : `<div class="empty">Nothing finished lately.</div>`; }
+  const D = d.detail || null, ms = d.machines || [];
+  const jobs = (d.jobs || []).slice().sort((a, b) => (ORDER[a.state] ?? 3) - (ORDER[b.state] ?? 3) || b.since - a.since);
+  const running = jobs.filter(j => j.state === "running"), rest = jobs.filter(j => j.state !== "running");
+  const bad = (d.health || []).filter(h => !h.ok), allHeld = ms.length && ms.every(m => m.hold);
+  $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.t === tab));
+  $("#bJobs").textContent = jobs.length; $("#bJobs").style.display = jobs.length ? "" : "none";
+  const ctlAlert = bad.length + (allHeld ? 1 : 0) + (d.intake ? 0 : 1);
+  $("#bCtl").textContent = bad.length ? "⚠ " + bad.length : "!"; $("#bCtl").style.display = ctlAlert ? "" : "none";
+  $('.tab[data-t="ctl"]').classList.toggle("alert", !!ctlAlert);
+  let h = "";
+
+  if (tab === "jobs") {
+    const row = j => {
+      const x = D && D.jobs ? D.jobs[String(j.id)] : null, e = eta(j, x);
+      const [pc, pw] = j.state === "running" ? ["p-work", "Running"] : j.state === "held" ? ["p-stuck", "Stuck"] : ["p-wait", "Waiting"];
+      const slot = x && x.slot && D.machines[x.node] ? D.machines[x.node].slots.find(s => s.name === x.slot) : null;
+      const where = j.state === "running" ? "on <b>" + esc(short(j.where)) + "</b>" + (slot && slot.card ? " · " + esc(slot.card) : slot ? " · CPU" : "")
+        : j.state === "held" ? esc(j.why ? j.why.replace(/^Error from [^:]+: /, "").split(". ")[0] : "stopped") : "in line for a free " + (x && x.gpu ? "card" : "machine");
+      return `<div class="card" data-id="${j.id}">
+        <div class="r1"><span class="pill ${pc}">${pw}</span><span class="big nm">${esc(j.name || j.type)}</span></div>
+        <div class="sm">${esc(j.type)} · ${where}</div>
+        ${e && e.main ? `<div class="r1"><span class="num">${e.main}</span><span class="sm" style="margin-left:auto;text-align:right">${e.line}</span></div>` : e ? `<div class="sm">${e.line}</div>` : ""}
+        ${e && e.frac != null ? `<div class="bar${e.over ? " over" : ""}"><b style="width:${Math.round(e.frac * 100)}%"></b></div>` : ""}
+        <div class="facts">${jobFacts(j, x)}</div></div>`;
+    };
+    const today = new Date().toISOString().slice(0, 10), loc = new Date(), ymd = loc.getFullYear() + "-" + String(loc.getMonth() + 1).padStart(2, "0") + "-" + String(loc.getDate()).padStart(2, "0");
+    const acts = (d.activity || []).filter(a => a.startsWith(ymd)), nDone = acts.filter(a => / Done \(/.test(a)).length, nCan = acts.filter(a => / Not done \(.*Cancelled/.test(a)).length, nFail = acts.filter(a => / Not done \(/.test(a)).length - nCan;
+    let cards = 0, cardsBusy = 0, cpu = 0, cpuBusy = 0;
+    ms.forEach(m => (m.slots || []).forEach(s => { const b = s.activity === "Busy" || s.state === "Claimed"; if (s.card) { cards++; cardsBusy += b; } else { cpu++; cpuBusy += b; } }));
+    h = `<div class="strip"><div class="s"><span class="v">${running.length}</span><span class="l">running</span></div><div class="s"><span class="v">${rest.length}</span><span class="l">waiting / stuck</span></div>
+      <div class="s"><span class="v">${cardsBusy}/${cards}</span><span class="l">cards busy</span></div><div class="s"><span class="v">${cpuBusy}/${cpu}</span><span class="l">CPU slots busy</span></div>
+      <div class="s"><span class="v">${nDone}</span><span class="l">done today</span></div><div class="s${nFail ? " bad" : ""}"><span class="v">${nFail}</span><span class="l">failed today${nCan ? " · " + nCan + " cancelled" : ""}</span></div></div>`;
+    h += running.length ? running.map(row).join("") : `<div class="empty">Nothing running right now.<br>All quiet.</div>`;
+    if (rest.length) h += `<div class="sec">Waiting / stuck</div>` + rest.map(row).join("");
+    if (jobs.length) h += `<div class="sm" style="text-align:center;color:var(--ink3)">Tap a job to cancel or retry it</div>`;
+    if (!D && running.length) h += `<div class="sm" style="text-align:center;color:var(--ink3)">Time left shows once the helper runs on the beelink</div>`;
+  }
+
+  if (tab === "pcs") {
+    h = ms.map(m => {
+      const sl = m.slots || [], busy = sl.some(s => s.activity === "Busy" || s.state === "Claimed"), gone = !sl.length;
+      const [pc, pw] = gone ? ["p-gone", "Offline"] : m.hold ? ["p-play", "Play mode"] : m.outside ? ["p-play", "Lent out"] : busy ? ["p-work", "Working"] : ["p-free", "Free"];
+      const t = m.temp, tc = t >= 85 ? "vhot" : t >= 78 ? "hot" : "";
+      const X = D && D.machines && D.machines[short(m.node)];
+      const stats = [];
+      if (X && X.cpus) stats.push(`CPU <b>${Math.round(100 * (X.load || 0) / X.cpus)}%</b>`);
+      if (X && X.mem_total_mb) stats.push(`memory <b>${gb(X.mem_total_mb - (X.mem_free_mb || 0))}</b> of ${gb(X.mem_total_mb)}`);
+      if (X && X.job_threads) stats.push(`jobs get <b>${Math.round(X.job_threads * 10) / 10}</b> of ${X.threads || X.cpus} threads`);
+      if (X && X.disk_free_gb != null) stats.push(`<b>${Math.round(X.disk_free_gb)} GB</b> disk free for jobs`);
+      const you = X && X.owner_cpu >= 5 ? `<div class="sm">You're using it: <b>${esc(X.owner_what || "programs")}</b></div>` : "";
+      const rows = (X ? X.slots : sl.map(s => ({ name: s.name, card: card(s.card) }))).map((s, i) => {
+        const g = X && s.gpu ? (X.gpus || []).find(g => g.id === s.gpu) : null;
+        const j = s.job ? jobs.find(j => String(j.id) === String(s.job)) : null;
+        const legacyBusy = !X && sl[i] && (sl[i].activity === "Busy" || sl[i].state === "Claimed");
+        const label = s.card ? card(s.card) : "CPU" + (s.cpus ? " · " + s.cpus + " threads" : "");
+        const what = j ? esc(j.name || j.type) : legacyBusy ? "busy" : gone ? "—" : m.hold ? "not taking jobs" : "free";
+        if (!g && !j) return `<div class="sl"><div class="k"><span style="flex:none">${esc(label)}</span><span class="wh">· ${what}</span></div></div>`;
+        return `<div class="sl"><div class="k"><span style="flex:none">${esc(label)}</span>${g ? `<span class="gs">${Math.round(g.use)}% busy · ${Math.round(g.temp)}°C${g.watts ? " · " + Math.round(g.watts) + " W" : ""}</span>` : ""}</div>
+          <div class="sm nm" style="-webkit-line-clamp:1">${what}${g ? ` · ${gb(g.mem_used_mb)} of ${gb(g.mem_total_mb)} memory` : ""}</div>
+          ${g ? `<div class="meter"><b style="width:${Math.round(g.use)}%"></b></div>` : ""}</div>`;
+      }).join("");
+      return `<div class="card" data-node="${esc(m.node)}" data-hold="${m.hold ? 1 : ""}">
+        <div class="r1"><span class="big">${esc(short(m.node))}</span><span class="pill ${pc}">${pw}</span>${t != null ? `<span class="tp ${tc}">${Math.round(t)}°C${tc === "vhot" ? " hot!" : ""}</span>` : ""}</div>
+        ${stats.length ? `<div class="sm">${stats.join(" · ")}</div>` : ""}${you}${rows}${m.why || m.version ? `<div class="facts">Tandem${m.version ? " " + esc(m.version) : ""}: ${esc(m.why || "")}${m.outside ? " · " + esc(m.outside) : ""}</div>` : ""}</div>`;
+    }).join("") + `<div class="sm" style="text-align:center;color:var(--ink3)">Tap a computer for Play mode</div>`;
+  }
+
+  if (tab === "done") {
+    const acts = (d.activity || []).filter(a => / (Done|Not done) \(/.test(a)).slice(-30).reverse().map(a => {
+      const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d):\d\d (.*)$/.exec(a) || [0, "", "", a];
+      const day = m[1] ? new Date(m[1] + "T12:00:00") : null, isToday = day && day.toDateString() === new Date().toDateString();
+      const when = (day && !isToday ? day.toLocaleDateString([], { weekday: "short" }) + " " : "") + m[2];
+      let t = m[3].replace(/ -> \/.*$/, ""), cls = "", why = "";
+      if (/^Not done \(([^)]+)\): (.*?) — Cancelled\.?$/.test(t)) t = t.replace(/^Not done \(([^)]+)\): (.*?) — Cancelled\.?$/, "✕ cancelled · $2");
+      else if (/^Not done/.test(t)) { why = (t.split(" — ")[1] || ""); t = t.replace(/^Not done \(([^)]+)\): /, "✗ failed · ").replace(/ — .*$/, ""); cls = "no"; }
+      else t = t.replace(/^Done \(([^)]+)\): /, "✓ ");
+      return `<div class="lt"><i>${esc(when)}</i><span class="${cls}">${esc(t)}${why ? `<br><span class="facts">${esc(why)}</span>` : ""}</span></div>`;
+    });
+    const all = (d.activity || []).filter(a => / (Done|Not done) \(/.test(a));
+    const c = { d: all.filter(a => / Done \(/.test(a)).length, x: all.filter(a => /Cancelled/.test(a)).length }; c.f = all.length - c.d - c.x;
+    h = `<div class="strip"><div class="s"><span class="v">${c.d}</span><span class="l">done (recent)</span></div><div class="s${c.f ? " bad" : ""}"><span class="v">${c.f}</span><span class="l">failed</span></div><div class="s"><span class="v">${c.x}</span><span class="l">cancelled</span></div></div>`
+      + (acts.length ? acts.join("") : `<div class="empty">Nothing finished lately.</div>`);
+  }
+
+  if (tab === "ctl") {
+    h = `<div class="ctl"><div class="tx"><div class="big">Whole cluster</div><div class="sm">${allHeld ? "<b>Paused</b>: every computer is in Play mode" : "<b>Running</b>: computers take jobs"}</div></div>
+        <button class="bt ${allHeld ? "go" : "stop"}" id="pauseAll">${allHeld ? "▶ Resume all" : "⏸ Pause all"}</button></div>
+      <div class="ctl"><div class="tx"><div class="big">Drop folders</div><div class="sm">${d.intake ? "<b>On</b>: dropped files become jobs" : "<b>Off</b>: dropped files are left alone"}</div></div>
+        <button class="bt ${d.intake ? "stop" : "go"}" id="intake">${d.intake ? "Turn off" : "Turn on"}</button></div>`
+      + `<div class="sec">Play mode per computer</div>` + ms.map(m => `<div class="ctl"><div class="tx"><div class="big">${esc(short(m.node))}</div><div class="sm">${m.hold ? "<b>Play mode</b>: free for you" : "takes jobs"}</div></div>
+        <button class="bt ${m.hold ? "go" : ""}" data-hold-node="${esc(m.node)}" data-held="${m.hold ? 1 : ""}">${m.hold ? "▶ Take jobs" : "⏸ Play mode"}</button></div>`).join("")
+      + `<div class="sec">Needs a look</div>` + (bad.length ? bad.map(x => `<div class="w">${esc(x.text)}</div>`).join("") : `<div class="sm" style="padding:0 6px">All checks OK.</div>`);
+  }
+
+  const P = $("#pane"), keep = P.scrollTop; P.innerHTML = h; P.scrollTop = keep;
 }
 
 async function tick() {
   try {
     const r = await fetch("/api/cluster", { cache: "no-store" }); if (!r.ok) throw new Error(r.status);
     const d = await r.json(); if (!d || d.ok === false) throw new Error(d && d.error);
-    draw(d); last = Date.now(); fails = 0; $("#off").classList.remove("on");
+    if (!$("#sheet").classList.contains("on")) draw(d); else window.__d = d;
+    fails = 0; $("#off").classList.remove("on");
   } catch (e) { if (++fails >= 3) $("#off").classList.add("on"); }
 }
-setInterval(() => { $("#age").textContent = last ? "updated " + ago(last / 1000) + " ago" : "connecting…"; }, 1000);
-function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 3200); }
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 3500); }
 async function act(o, okMsg) {
   closeSheet(); toast("Sending…");
   try { const r = await fetch("/api/cluster/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) });
@@ -161,26 +264,33 @@ async function act(o, okMsg) {
 function sheet(title, sub, buttons) {
   const sh = $("#sheet"); sh.querySelector(".h").textContent = title; sh.querySelector(".sub2").textContent = sub || "";
   const box = sh.querySelector(".acts"); box.innerHTML = "";
-  buttons.concat([{ t: "Close", f: closeSheet }]).forEach(b => { const e = document.createElement("button"); e.className = "btn" + (b.c ? " " + b.c : ""); e.textContent = b.t;
+  buttons.concat([{ t: "Close", f: closeSheet }]).forEach(b => { const e = document.createElement("button"); e.className = "bt" + (b.c ? " " + b.c : ""); e.textContent = b.t;
     e.onclick = ev => { ev.stopPropagation(); if (b.sure && !e.dataset.armed) { e.dataset.armed = 1; e.textContent = "Tap again: " + b.t; return; } b.f(); }; box.appendChild(e); });
   sh.classList.add("on");
 }
-function closeSheet() { $("#sheet").classList.remove("on"); }
+function closeSheet() { $("#sheet").classList.remove("on"); if (window.__d) draw(window.__d); }
 $("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
-$("#intake").onclick = () => { const on = !(window.__d && __d.intake);
-  sheet("Drop folders " + (on ? "on" : "off") + "?", on ? "Files dropped in the Tandem folders get picked up and turned into jobs again." : "New files in the drop folders are left alone until you turn this back on. Jobs already in line keep going.",
-    [{ t: on ? "Turn on" : "Turn off", c: on ? "on" : "stop", f: () => act({ do: "intake", on }, "Drop folders " + (on ? "on" : "off")) }]); };
-$("#pauseAll").onclick = () => { const ms = (window.__d && __d.machines) || [], on = !(ms.length && ms.every(m => m.hold));
-  sheet(on ? "Pause the whole cluster?" : "Resume the whole cluster?", on ? "Play mode on every machine: nothing new starts, and running jobs go back in line (nothing is lost)." : "Every machine takes jobs again.",
-    [{ t: on ? "⏸ Pause all" : "▶ Resume all", c: on ? "stop" : "on", sure: on, f: () => act({ do: "pause", on }, on ? "Cluster paused" : "Cluster resumed") }]); };
-$("#machines").onclick = e => { const m = e.target.closest(".m"); if (!m) return; const node = m.dataset.node, held = !!m.dataset.hold, nm = short(node);
-  sheet(nm, held ? nm + " is in Play mode: it takes no jobs." : nm + " takes jobs. Play mode stops new ones and sends its running jobs back in line.",
-    [{ t: held ? "▶ Take jobs again" : "⏸ Play mode", c: held ? "on" : "stop", f: () => act({ do: "hold", node, on: !held }, nm + (held ? " takes jobs again" : " is in Play mode")) }]); };
-$("#jobs").onclick = e => { const r = e.target.closest(".j"); if (!r) return; const j = ((window.__d && __d.jobs) || []).find(x => String(x.id) === r.dataset.id); if (!j) return;
-  const b = []; if (j.state === "held") b.push({ t: "↻ Retry", c: "on", f: () => act({ do: "job", id: j.id, act: "retry" }, "Job " + j.id + " sent to retry") });
+function playSheet(node, held) { const nm = short(node);
+  sheet(nm, held ? nm + " is in Play mode: it takes no jobs, so it's all yours." : "Play mode frees " + nm + " for you: it stops taking jobs, and anything running there goes back in line and runs again later. Nothing is lost.",
+    [{ t: held ? "▶ Take jobs again" : "⏸ Play mode", c: held ? "go" : "stop", f: () => act({ do: "hold", node, on: !held }, nm + (held ? " takes jobs again" : " is in Play mode")) }]); }
+$("#pane").onclick = e => {
+  const d = window.__d || {}, ms = d.machines || [];
+  if (e.target.closest("#pauseAll")) { const on = !(ms.length && ms.every(m => m.hold));
+    return sheet(on ? "Pause the whole cluster?" : "Resume the whole cluster?", on ? "Play mode on every computer: nothing new starts, and running jobs go back in line. Nothing is lost." : "Every computer takes jobs again.",
+      [{ t: on ? "⏸ Pause all" : "▶ Resume all", c: on ? "stop" : "go", sure: on, f: () => act({ do: "pause", on }, on ? "Cluster paused" : "Cluster resumed") }]); }
+  if (e.target.closest("#intake")) { const on = !d.intake;
+    return sheet("Drop folders " + (on ? "on" : "off") + "?", on ? "Files dropped in the Tandem folders become jobs again." : "New files in the drop folders are left alone until you turn this back on. Jobs already in line keep going.",
+      [{ t: on ? "Turn on" : "Turn off", c: on ? "go" : "stop", f: () => act({ do: "intake", on }, "Drop folders " + (on ? "on" : "off")) }]); }
+  const hb = e.target.closest("[data-hold-node]"); if (hb) return playSheet(hb.dataset.holdNode, !!hb.dataset.held);
+  const mc = e.target.closest(".card[data-node]"); if (mc) return playSheet(mc.dataset.node, !!mc.dataset.hold);
+  const jc = e.target.closest(".card[data-id]"); if (!jc) return;
+  const j = (d.jobs || []).find(x => String(x.id) === jc.dataset.id); if (!j) return;
+  const b = []; if (j.state === "held") b.push({ t: "↻ Retry", c: "go", f: () => act({ do: "job", id: j.id, act: "retry" }, "Job " + j.id + " sent to retry") });
   b.push({ t: "✕ Cancel job", c: "stop", sure: true, f: () => act({ do: "job", id: j.id, act: "cancel" }, "Job " + j.id + " cancelled") });
-  sheet(j.name || j.type, j.type + " · job " + j.id + " · " + j.state + (j.where ? " on " + short(j.where) : "") + (j.why ? " — " + j.why : "") + (j.state !== "held" ? "" : "") + "  A cancelled dropped file goes to \"Not done\".", b); };
-tick(); setInterval(tick, 4000);
+  sheet(j.name || j.type, j.type + " · job " + j.id + (j.where ? " · on " + short(j.where) : "") + (j.why ? "\n" + j.why.replace(/^Error from [^:]+: /, "") : "") + "\nCancelling a dropped file sends it to \"Not done\".", b);
+};
+setInterval(() => { if (window.__d && !$("#sheet").classList.contains("on")) draw(window.__d); }, 15000);   // (time left counts down between updates)
+tick(); setInterval(tick, 5000);
 </script>
 </body>
 </html>

@@ -889,7 +889,10 @@ async function boxApi(req, ep) {
     // (box) Cluster: the Tandem dashboard's state (TANDEM= in /etc/nb-box.conf, default the beelink over Tailscale), look only
     if (ep === "cluster") { const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, "");
       const r = await net.fetch(T + "/api/state", { cache: "no-store", signal: AbortSignal.timeout(6000) }); if (!r.ok) return J({ ok: false, error: "tandem " + r.status }, 502);
-      return J(await r.json()); }
+      const d = await r.json();
+      // more detail (time left, each card's use, load and memory) from the look-only cluster-detail helper; the screen works without it
+      try { const r2 = await net.fetch((boxConf("TANDEM_DETAIL") || T.replace(/:\d+$/, ":8742")) + "/detail", { cache: "no-store", signal: AbortSignal.timeout(5000) }); if (r2.ok) d.detail = await r2.json(); } catch (e) {}
+      return J(d); }
     // (box) Cluster controls: only the dashboard's own buttons (job retry/cancel, one machine's Play mode, pause all, drop folders)
     if (ep === "cluster/act" && body) { const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, ""); let pth = "", send = {};
       if (body.do === "job" && /^\d+$/.test(String(body.id)) && (body.act === "retry" || body.act === "cancel")) pth = "/api/job/" + body.id + "/" + body.act;
