@@ -2,7 +2,7 @@
 """cluster-detail: extra, look-only detail for the Nate Bloom Box's Cluster screen (2026-12-06).
 
 GET /detail -> {"machines": {node: {...}}, "jobs": {id: {...}}, "t": now}
-  machines: CPUs, load, memory, temperature, what the owner is using, each slot's job and card, and the gpubox
+  machines: CPUs, load, CPU split (jobs / everything else), memory, temperature, what the owner is using, each slot's job and card, and the gpubox
             cards' live use (nvidia-smi over ssh).
   jobs: started, ran, estimated time left: custom jobs ("run") from the time limit they were sent with (that limit
         is padded about 1.5x, so the guess is limit/1.5, and the limit is the latest it can run); other types from
@@ -158,7 +158,8 @@ def build():
     now = time.time()
     slots = af(["condor_status"], ["Name", "TandemNode", "JobId", "AssignedGPUs", "GPUs_DeviceName", "Cpus", "LoadAvg",
                                    "TandemTempC", "TandemMemAvailMB", "DetectedMemory", "DetectedCpus", "TandemOtherCpu",
-                                   "TandemOtherCpuName", "TandemCpuCap", "EnteredCurrentActivity", "Activity", "TandemScratchFreeGB", "TandemThreads"])
+                                   "TandemOtherCpuName", "TandemCpuCap", "EnteredCurrentActivity", "Activity", "TandemScratchFreeGB", "TandemThreads",
+                                   "TotalCondorLoadAvg", "LastHeardFrom"])
     machines = {}
     for s in slots:
         n = s["TandemNode"] or s["Name"].split("@")[-1].split(".")[0]
@@ -166,7 +167,10 @@ def build():
                                     "mem_total_mb": num(s["DetectedMemory"]), "mem_free_mb": num(s["TandemMemAvailMB"]),
                                     "owner_cpu": num(s["TandemOtherCpu"], 0), "owner_what": s["TandemOtherCpuName"] or "",
                                     "job_threads": num(s["TandemCpuCap"]), "threads": num(s["TandemThreads"]),
-                                    "disk_free_gb": num(s["TandemScratchFreeGB"]), "slots": [], "gpus": []})
+                                    "disk_free_gb": num(s["TandemScratchFreeGB"]), "slots": [], "gpus": [],
+                                    "job_cpu": num(s["TotalCondorLoadAvg"], 0),     # cores Tandem jobs use now (HTCondor measures them)
+                                    "other_cpu": num(s["TandemOtherCpu"], 0),       # cores everything else uses, last 60 s (Tandem sensor)
+                                    "heard": num(s["LastHeardFrom"])})              # computers report every ~20 s
         m["slots"].append({"name": s["Name"].split("@")[0], "job": (s["JobId"] or "").split(".")[0] or None,
                            "gpu": (s["AssignedGPUs"] or "")[:12] or None,
                            "card": (s["GPUs_DeviceName"] or "").replace("NVIDIA GeForce ", "") or None,
