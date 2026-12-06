@@ -120,6 +120,7 @@ fetch apps/startup-petals.wav /opt/nb-box/apps/startup-petals.wav
 fetch apps/listen.html /opt/nb-box/apps/listen.html
 fetch apps/radio.html /opt/nb-box/apps/radio.html
 fetch apps/sheets.html /opt/nb-box/apps/sheets.html
+fetch apps/cluster.html /opt/nb-box/apps/cluster.html
 fetch apps/retro.html /opt/nb-box/apps/retro.html
 fetch apps/players.html /opt/nb-box/apps/players.html
 fetch apps/jam.js /opt/nb-box/apps/jam.js
