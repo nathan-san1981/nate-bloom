@@ -10,7 +10,7 @@ GET /detail -> {"machines": {node: {...}}, "jobs": {id: {...}}, "t": now}
 Reads HTCondor (condor_q / condor_status / condor_history) on request only, cached 8 s (history 10 min), so it
 costs nothing while nobody is looking. Changes nothing. Listens on the Tailscale address + localhost, port 8742.
 """
-import json, statistics, subprocess, threading, time
+import json, os, re, statistics, subprocess, threading, time
 from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,6 +21,87 @@ import os
 KNOWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_hosts")   # the gpubox's own host key, pinned (not added to ~/.ssh)
 lock = threading.Lock()
 cache = {"t": 0, "data": None}
+JOBS_DIR = "/var/lib/tandem/jobs"      # Tandem keeps each job's live stdout here (streamed from the machine running it)
+heads = {}                             # job folder -> total found at the start of its output ("3000 steps")
+seen = {}                              # job folder -> [(time, done)] samples, for the speed
+
+# progress, from the end of a job's own output: the newest line that says how far it is. Plain words or numbers, any job:
+LEFT_RX = re.compile(r"(?:~|about |eta[: ]+)\s*(\d+(?:\.\d+)?)\s*(h|hours?|min|minutes?|m|s|sec)\b[^\n]{0,20}(?:left|remaining)?", re.I)
+FRAC_RX = [re.compile(r"\b(\d{1,9})\s*/\s*(\d{1,9})\b"),                      # step 200/1500, analysed 1350/3657
+           re.compile(r"\bSTEP (\d+) (\d+)\b"),                                # STEP 2140 6000
+           re.compile(r"\b(\d{1,9}) of (\d{1,9})\b")]                          # 12 of 40
+PCT_RX = re.compile(r"(\d{1,3}(?:\.\d+)?)%\|")                                  # tqdm: 45%|####
+STEP_RX = re.compile(r"[\"']?step[\"']?\s*[:=]\s*(\d+)", re.I)                    # "step": 2700  (total from the head)
+TOTAL_RX = re.compile(r"\b(\d{2,9}) (?:steps|rounds|epochs|iterations|pictures to make|songs|files)\b", re.I)
+
+
+def _lines(path, start, size):
+    try:
+        with open(path, "rb") as f:
+            if start < 0:
+                f.seek(0, 2); n = f.tell(); f.seek(max(0, n + start))
+            data = f.read(size)
+    except OSError:
+        return []
+    out = []
+    for ln in data.replace(b"\r", b"\n").decode("utf-8", "replace").split("\n"):
+        ln = re.sub(r"[A-Za-z0-9+/=]{120,}", "", ln)      # pictures sent as text
+        if ln.strip():
+            out.append(ln[:400])
+    return out
+
+
+def progress(tid, ran):
+    """(fraction done, seconds left or None, words) from the job's own output, or None."""
+    path = os.path.join(JOBS_DIR, tid, "stdout.txt")
+    if not os.path.exists(path):
+        return None
+    if tid not in heads:
+        tot = None
+        for ln in _lines(path, 0, 400_000):
+            m = TOTAL_RX.search(ln)
+            if m:
+                tot = int(m.group(1)); break
+        heads[tid] = tot
+    now = time.time()
+    for ln in reversed(_lines(path, -200_000, 200_000)):
+        m = LEFT_RX.search(ln)
+        if m and re.search(r"left|remaining|eta", ln, re.I):
+            v = float(m.group(1)); u = m.group(2).lower()
+            left = v * 3600 if u.startswith("h") else v if u.startswith("s") else v * 60
+            done = None
+            for rx in FRAC_RX:
+                f = rx.search(ln)
+                if f and 0 < int(f.group(2)) and int(f.group(1)) <= int(f.group(2)):
+                    done = int(f.group(1)) / int(f.group(2)); break
+            return done, left, "its own estimate"
+        frac = None
+        for rx in FRAC_RX:
+            f = rx.search(ln)
+            if f:
+                a, b = int(f.group(1)), int(f.group(2))
+                if 0 < b and a <= b and b > 1 and not re.search(r"\d{4}-\d\d-\d\d|/\d{2}/", ln):
+                    frac = (a, b); break
+        if not frac:
+            p = PCT_RX.search(ln)
+            if p:
+                frac = (float(p.group(1)), 100.0)
+        if not frac and heads.get(tid):
+            st = STEP_RX.search(ln)
+            if st and int(st.group(1)) <= heads[tid]:
+                frac = (int(st.group(1)), heads[tid])
+        if frac:
+            a, b = frac
+            sm = seen.setdefault(tid, [])
+            if not sm or sm[-1][1] != a:
+                sm.append((now, a)); del sm[:-30]
+            if len(sm) >= 2 and sm[-1][1] > sm[0][1] and sm[-1][0] - sm[0][0] > 60:
+                rate = (sm[-1][1] - sm[0][1]) / (sm[-1][0] - sm[0][0])       # its speed lately
+            else:
+                rate = a / ran if ran > 30 and a > 0 else None              # its average speed since it started
+            left = (b - a) / rate if rate else None
+            return a / b, left, f"its progress ({int(a)} of {int(b)})"
+    return None
 hist = {"t": 0, "usual": {}}
 
 
@@ -95,7 +176,7 @@ def build():
             machines[h]["gpus"] = gpus(h)
     u = usual()
     jobs = {}
-    for j in af(["condor_q"], ["ClusterId", "JobStatus", "TandemType", "TandemOpts", "JobCurrentStartDate", "RemoteHost", "QDate", "RequestMemory", "NumJobStarts", "TandemClass"]):
+    for j in af(["condor_q"], ["ClusterId", "JobStatus", "TandemType", "TandemOpts", "JobCurrentStartDate", "RemoteHost", "QDate", "RequestMemory", "NumJobStarts", "TandemClass", "TandemId"]):
         try:
             opts = json.loads(j["TandemOpts"] or "{}")
         except ValueError:
@@ -104,8 +185,11 @@ def build():
         running = j["JobStatus"] == "2"
         start = num(j["JobCurrentStartDate"]) if running else None
         ran = now - start if start else 0
-        est = basis = None
-        if j["TandemType"] == "run" and limit:
+        est = basis = None; pct = None
+        pr = progress(j["TandemId"], ran) if (running and j["TandemId"]) else None
+        if pr and pr[1] is not None:
+            pct, est, basis = pr[0], ran + pr[1], pr[2]
+        elif j["TandemType"] == "run" and limit:
             est, basis = limit * 60 / 1.5, "time limit"
         elif j["TandemType"] in u:
             est, basis = u[j["TandemType"]]["median_s"], "usual for " + j["TandemType"]
@@ -115,7 +199,7 @@ def build():
                                 "slot": (j["RemoteHost"] or "").split("@")[0] or None,
                                 "node": (j["RemoteHost"] or "").split("@")[-1].split(".")[0] or None,
                                 "gpu": bool(opts.get("gpu")), "mem_mb": num(j["RequestMemory"]), "vram_mb": num(opts.get("vram")),
-                                "queued": num(j["QDate"]), "starts": int(num(j["NumJobStarts"], 0)), "bulk": j["TandemClass"] == "bulk"}
+                                "pct": round(pct, 3) if pct is not None else None, "queued": num(j["QDate"]), "starts": int(num(j["NumJobStarts"], 0)), "bulk": j["TandemClass"] == "bulk"}
     return {"t": now, "machines": machines, "jobs": jobs}
 
 

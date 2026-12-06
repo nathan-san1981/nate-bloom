@@ -125,11 +125,11 @@ function eta(j, x) {
   const now = Date.now() / 1000;
   if (j.state !== "running") return x && x.est_s ? { main: "", line: "takes about " + dur(x.est_s), frac: null } : null;
   if (!x || !x.est_s) return { main: dur(now - j.since) + " so far", line: "no time estimate for this kind of job", frac: null };
-  const ran = now - x.start, left = x.est_s - ran;
+  const ran = now - x.start, left = x.est_s - ran;   // (est_s is rebuilt from the job's own progress every few seconds when it prints any)
   const main = left > 60 ? dur(left) + " left" : ran < x.est_s * 1.5 ? "almost done" : "running long";
   let line = left > 60 ? "done about <b>" + clock(x.start + x.est_s) + "</b>" : "running " + dur(ran);
   if (x.latest) line += " · latest " + clock(x.latest);
-  return { main, line, frac: Math.min(1, ran / x.est_s), over: left < 0, basis: x.basis };
+  return { main, line, frac: x.pct != null ? x.pct : Math.min(1, ran / x.est_s), over: left < 0, basis: x.basis };
 }
 
 function jobFacts(j, x) {
@@ -138,6 +138,7 @@ function jobFacts(j, x) {
   if (x && x.queued && x.start) f.push("waited <b>" + dur(x.start - x.queued) + "</b>"); else if (x && x.queued && j.state !== "running") f.push("in line <b>" + dur(Date.now() / 1000 - x.queued) + "</b>");
   if (j.tries) f.push("tries <b>" + j.tries + "</b>"); else if (x && x.starts > 1) f.push("starts <b>" + x.starts + "</b>");
   if (x && x.mem_mb) f.push("asks <b>" + gb(x.mem_mb) + "</b> memory" + (x.vram_mb ? " + <b>" + gb(x.vram_mb) + "</b> card" : ""));
+  if (x && x.pct != null) f.push("<b>" + Math.round(x.pct * 100) + "%</b> done");
   if (x && x.limit_s) f.push("limit <b>" + dur(x.limit_s) + "</b>");
   if (x && x.basis && x.est_s) f.push("estimate from " + esc(x.basis));
   if (x && x.bulk) f.push("batch");
