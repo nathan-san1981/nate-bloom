@@ -56,6 +56,14 @@ button { font: inherit; color: inherit; }
 .sl .k .wh { font-size: 26px; font-weight: 500; color: var(--ink2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meter.two { height: 18px; border-radius: 9px; display: flex; } .meter.two b { transition: width .6s; } .meter.two .o { background: var(--warn); }
 .cpu { display: flex; flex-direction: column; gap: 6px; } .cpu i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; margin: 0 6px -2px 2px; } .cpu .kj { background: var(--acc); } .cpu .ko { background: var(--warn); }
+.ug { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .uu { cursor: default; }
+.urow { display: flex; gap: 18px; align-items: stretch; }
+.ugrp { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ub { height: 150px; display: flex; gap: 3px; align-items: stretch; background: var(--tile2); border-radius: 8px; padding: 4px; }
+.uc { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; position: relative; }
+.uv { width: 100%; border-radius: 3px 3px 0 0; transition: height .8s; }
+.uc span { position: absolute; top: 2px; font-size: 18px; color: var(--ink2); white-space: nowrap; }
+.ul { font-size: 20px; color: var(--ink3); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meter { height: 12px; border-radius: 6px; background: #33363f; overflow: hidden; } .meter b { display: block; height: 100%; background: var(--acc); }
 /* done list */
 .lt { font-size: 28px; line-height: 1.3; padding: 10px 14px; background: var(--tile); border-radius: 14px; display: flex; gap: 14px; }
@@ -66,7 +74,7 @@ button { font: inherit; color: inherit; }
 .ctl { display: flex; align-items: center; gap: 14px; background: var(--tile); border-radius: 18px; padding: 14px 18px; }
 .ctl .tx { flex: 1; min-width: 0; }
 .bt { height: 72px; padding: 0 26px; border-radius: 16px; border: 0; font-size: 28px; font-weight: 800; cursor: pointer; white-space: nowrap; background: var(--tile2); color: var(--ink); flex: none; }
-.bt.go { background: #2f2950; color: var(--acc); } .bt.stop { background: #4a2626; color: var(--bad); }
+.bt.go { background: #2f2950; color: var(--acc); } .bt.off { background: var(--tile); color: var(--ink3); font-weight: 600; font-size: 24px; } .bt.stop { background: #4a2626; color: var(--bad); }
 .w { font-size: 26px; line-height: 1.3; color: var(--warn); background: var(--tile); border-radius: 14px; padding: 12px 16px; }
 /* the action sheet */
 #sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-end; justify-content: center; z-index: 9; }
@@ -85,6 +93,7 @@ button { font: inherit; color: inherit; }
   <button id="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg></button>
   <button class="tab" data-t="jobs">Jobs<span class="badge" id="bJobs"></span></button>
   <button class="tab" data-t="pcs">Computers</button>
+  <button class="tab" data-t="use">Usage</button>
   <button class="tab" data-t="done">Done</button>
   <button class="tab" data-t="ctl">Controls<span class="badge" id="bCtl" style="display:none"></span></button>
 </div>
@@ -102,7 +111,7 @@ const short = n => String(n || "").replace(/\.tailcc6b31\.ts\.net$/, "").replace
 const card = c => String(c || "").replace(/^NVIDIA GeForce /, "");
 const gb = mb => (mb / 1024).toFixed(mb < 10240 ? 1 : 0) + " GB";
 const ORDER = { running: 0, idle: 1, waiting: 1, held: 2 };
-const TABS = ["jobs", "pcs", "done", "ctl"];
+const TABS = ["jobs", "pcs", "use", "done", "ctl"], NT = TABS.length;
 let tab = localStorage.getItem("nb-cluster-tab") || "jobs", fails = 0;
 if (!TABS.includes(tab)) tab = "jobs";
 
@@ -112,7 +121,7 @@ $$(".tab").forEach(b => b.onclick = () => setTab(b.dataset.t));
 addEventListener("keydown", e => {   // arrows / knob: tabs; up/down scroll; Esc: back
   if ($("#sheet").classList.contains("on")) { if (e.key === "Escape" || e.key === "Backspace") closeSheet(); return; }
   const i = TABS.indexOf(tab);
-  if (e.key === "ArrowRight") setTab(TABS[(i + 1) % 4]); else if (e.key === "ArrowLeft") setTab(TABS[(i + 3) % 4]);
+  if (e.key === "ArrowRight") setTab(TABS[(i + 1) % NT]); else if (e.key === "ArrowLeft") setTab(TABS[(i + NT - 1) % NT]);
   else if (e.key === "ArrowDown") $("#pane").scrollBy({ top: 200, behavior: "smooth" }); else if (e.key === "ArrowUp") $("#pane").scrollBy({ top: -200, behavior: "smooth" });
   else if (e.key === "Escape" || e.key === "Backspace") $("#home").click(); else return;
   e.preventDefault();
@@ -121,7 +130,7 @@ addEventListener("keydown", e => {   // arrows / knob: tabs; up/down scroll; Esc
 let sx = null, sy = null;
 $("#pane").addEventListener("touchstart", e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
 $("#pane").addEventListener("touchend", e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
-  if (Math.abs(dx) > 120 && Math.abs(dx) > 2 * Math.abs(dy)) { const i = TABS.indexOf(tab); setTab(TABS[(i + (dx < 0 ? 1 : 3)) % 4]); } });
+  if (Math.abs(dx) > 120 && Math.abs(dx) > 2 * Math.abs(dy)) { const i = TABS.indexOf(tab); setTab(TABS[(i + (dx < 0 ? 1 : NT - 1)) % NT]); } });
 
 function eta(j, x) {
   const now = Date.now() / 1000;
@@ -229,6 +238,22 @@ function draw(d) {
     }).join("") + `<div class="sm" style="text-align:center;color:var(--ink3)">Tap a computer for Play mode</div>`;
   }
 
+  if (tab === "use") {
+    const U = (D && D.usage) || {}, col = v => v >= 90 ? "var(--warn)" : null;
+    const bars = (vals, color, labels) => `<div class="ub">${vals.map((v, i) => `<div class="uc"><div class="uv" style="height:${Math.max(2, v)}%;background:${col(v) || color}"></div>${labels ? `<span>${esc(labels[i])}</span>` : ""}</div>`).join("")}</div>`;
+    h = `<div class="ug">` + ms.map(m => {
+      const n = short(m.node), u = U[n], X = D && D.machines ? D.machines[n] : null, gone = !(m.slots || []).length;
+      if (!u) return `<div class="card uu"><div class="r1"><span class="big">${esc(n)}</span><span class="sm" style="margin-left:auto">${gone ? "offline" : "no reading yet"}</span></div></div>`;
+      const g = X && X.gpus && X.gpus.length ? X.gpus : null;
+      const gv = g ? g.map(x => Math.round(x.use)) : u.igpu || [], gl = g ? g.map(x => x.name.replace("RTX ", "")) : gv.map(() => "built in");
+      const mem = X && X.mem_total_mb ? Math.round(100 * (X.mem_total_mb - (X.mem_free_mb || 0)) / X.mem_total_mb) : null;
+      return `<div class="card uu"><div class="r1"><span class="big">${esc(n)}</span><span class="tp">CPU ${u.all}%</span></div>
+        <div class="urow"><div class="ugrp" style="flex:${u.threads.length}">${bars(u.threads, "#7cc4ff")}<div class="ul">${u.threads.length} CPU threads</div></div>
+        ${gv.length ? `<div class="ugrp" style="flex:${Math.max(4, gv.length * 3)}">${bars(gv, "var(--ok)", gl)}<div class="ul">${g ? "graphics cards" : "graphics"}</div></div>` : ""}
+        ${mem != null ? `<div class="ugrp" style="flex:4">${bars([mem], "#c9a0ff", [gb(X.mem_total_mb - (X.mem_free_mb || 0))])}<div class="ul">memory</div></div>` : ""}</div></div>`;
+    }).join("") + `</div><div class="sm" style="text-align:center;color:var(--ink3)">Each bar is one part, full height = 100% busy · orange = 90% or more · updates every few seconds</div>`;
+  }
+
   if (tab === "done") {
     const acts = (d.activity || []).filter(a => / (Done|Not done) \(/.test(a)).slice(-30).reverse().map(a => {
       const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d):\d\d (.*)$/.exec(a) || [0, "", "", a];
@@ -300,18 +325,27 @@ $("#pane").onclick = e => {
   const hb = e.target.closest("[data-hold-node]"); if (hb) return playSheet(hb.dataset.holdNode, !!hb.dataset.held);
   const mc = e.target.closest(".card[data-node]"); if (mc) return playSheet(mc.dataset.node, !!mc.dataset.hold);
   const jc = e.target.closest(".card[data-id]"); if (!jc) return;
-  const j = (d.jobs || []).find(x => String(x.id) === jc.dataset.id); if (!j) return;
+  jobSheet(jc.dataset.id); };
+async function jobSheet(id, where) {
+  const d = window.__d || {};
+  const j = (d.jobs || []).find(x => String(x.id) === String(id)); if (!j) return;
   const b = [];
   if (j.state !== "running" && j.state !== "held") {
     const mv = (a, t, w) => b.push({ t, c: "go", f: () => act({ do: "move", id: j.id, act: a }, "Job " + j.id + " " + w) });
     mv("front", "⇈ Next up", "is next up"); mv("sooner", "↑ Sooner", "moved up"); mv("later", "↓ Later", "moved down"); mv("back", "⇊ Last", "goes last");
   }
+  if (where) (where.machines || []).forEach(m => b.push(m.ok ? { t: "▶ Run on " + short(m.node), f: () => act({ do: "node", id: j.id, node: m.node }, j.name + " will run on " + short(m.node)) }
+    : { t: short(m.node) + ": " + m.why, c: "off", f: () => toast(short(m.node) + " can't: " + m.why) }));
   if (j.state === "held") b.push({ t: "↻ Retry", c: "go", f: () => act({ do: "job", id: j.id, act: "retry" }, "Job " + j.id + " sent to retry") });
   b.push({ t: "✕ Cancel job", c: "stop", sure: true, f: () => act({ do: "job", id: j.id, act: "cancel" }, "Job " + j.id + " cancelled") });
   sheet(j.name || j.type, j.type + " · job " + j.id + (j.where ? " · on " + short(j.where) : "") + (j.why ? "\n" + j.why.replace(/^Error from [^:]+: /, "") : "") + (j._pos ? "\n#" + j._pos + " in line. Moving it changes only the order; it can't bump a running job." : "") + "\nCancelling a dropped file sends it to \"Not done\".", b);
-};
+  if (!where && j.state !== "running" && j.state !== "held") {
+    try { const r = await fetch("/api/cluster/where/" + j.id, { cache: "no-store" }); const w = await r.json();
+      if (w && w.machines && $("#sheet").classList.contains("on") && $("#sheet .h").textContent === (j.name || j.type)) jobSheet(id, w); } catch (e) {}
+  }
+}
 setInterval(() => { if (window.__d && !$("#sheet").classList.contains("on")) draw(window.__d); }, 15000);   // (time left counts down between updates)
-tick(); setInterval(tick, 5000);
+tick(); setInterval(tick, 5000); setInterval(() => { if (tab === "use" && !document.hidden) tick(); }, 2500);   // Usage tab: twice as often
 </script>
 </body>
 </html>

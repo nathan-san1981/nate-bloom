@@ -126,6 +126,52 @@ def from_command(tid, argv, ran):
     return None
 hist = {"t": 0, "usual": {}}
 
+# Live use of every CPU thread and graphics chip, for the Usage tab: the beelink reads its own files, the others over
+# ssh (pinned host keys; Victoria's PC lets this key run only the read below). Sampled every 3 s, only while the screen
+# has asked in the last 90 s, so it costs nothing when nobody looks.
+USAGE_HOSTS = {"gpubox": "gpubox", "thinkpad": "thinkpad", "victoria-beelink": "victoria-beelink"}
+READ = "cat /proc/stat /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null"
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "UserKnownHostsFile=" + KNOWN, "-o", "StrictHostKeyChecking=yes",
+       "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/cluster-detail-%r@%h", "-o", "ControlPersist=120"]
+usage, prev, looked = {}, {}, {"t": 0}
+
+
+def read_usage(name, host):
+    if host is None:
+        out = run(["sh", "-c", READ], timeout=4)
+    else:
+        out = run(SSH + [host, READ], timeout=6)
+    cpu, igpu = {}, []
+    for ln in out.splitlines():
+        p = ln.split()
+        if p and p[0].startswith("cpu") and len(p) >= 9:
+            cpu[p[0]] = [int(x) for x in p[1:9]]
+        elif len(p) == 1 and p[0].isdigit():
+            igpu.append(int(p[0]))
+    if not cpu:
+        usage.pop(name, None); return
+    old = prev.get(name); prev[name] = cpu
+    if not old:
+        return
+    def pct(k):
+        a, b = old.get(k), cpu.get(k)
+        if not a or not b: return 0
+        tot = sum(b) - sum(a); idle = (b[3] + b[4]) - (a[3] + a[4])
+        return round(100 * (tot - idle) / tot) if tot > 0 else 0
+    threads = sorted((k for k in cpu if k != "cpu"), key=lambda k: int(k[3:]))
+    usage[name] = {"all": pct("cpu"), "threads": [pct(k) for k in threads], "igpu": igpu, "t": time.time()}
+
+
+def sampler():
+    hosts = dict(USAGE_HOSTS, beelink=None)
+    while True:
+        if time.time() - looked["t"] < 90:
+            ts = [threading.Thread(target=read_usage, args=(n, h), daemon=True) for n, h in hosts.items()]
+            [t.start() for t in ts]; [t.join(8) for t in ts]
+        else:
+            prev.clear()
+        time.sleep(3)
+
 
 def run(cmd, timeout=10):
     try:
@@ -242,7 +288,8 @@ class H(BaseHTTPRequestHandler):
         with lock:
             if not cache["data"] or time.time() - cache["t"] > 8:
                 cache["data"], cache["t"] = build(), time.time()
-            body = json.dumps(cache["data"]).encode()
+            looked["t"] = time.time()
+            body = json.dumps(dict(cache["data"], usage={k: v for k, v in usage.items() if time.time() - v["t"] < 30})).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json"); self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
@@ -252,6 +299,7 @@ if __name__ == "__main__":
     import sys
     if "--once" in sys.argv:
         print(json.dumps(build(), indent=1)); raise SystemExit
+    threading.Thread(target=sampler, daemon=True).start()
     servers = []
     for h in HOSTS:
         try:

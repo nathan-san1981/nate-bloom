@@ -894,11 +894,16 @@ async function boxApi(req, ep) {
       try { const r2 = await net.fetch((boxConf("TANDEM_DETAIL") || T.replace(/:\d+$/, ":8742")) + "/detail", { cache: "no-store", signal: AbortSignal.timeout(5000) }); if (r2.ok) d.detail = await r2.json(); } catch (e) {}
       return J(d); }
     // (box) Cluster controls: only the dashboard's own buttons (job retry/cancel, one machine's Play mode, pause all, drop folders)
+    if (ep.startsWith("cluster/where")) { const id = (ep.match(/^cluster\/where\/(\d+)$/) || [])[1]; if (!id) return J({ ok: false, error: "no id" }, 400);
+      const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, "");
+      const r = await net.fetch(T + "/api/job/" + id + "/where", { signal: AbortSignal.timeout(10000) }); let o = {}; try { o = await r.json(); } catch (e) {}
+      return J(o, r.ok ? 200 : 502); }
     if (ep === "cluster/act" && body) { const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, ""); let pth = "", send = {};
       if (body.do === "job" && /^\d+$/.test(String(body.id)) && (body.act === "retry" || body.act === "cancel")) pth = "/api/job/" + body.id + "/" + body.act;
       else if (body.do === "hold" && typeof body.node === "string" && body.node) { pth = "/api/hold"; send = { node: body.node, on: !!body.on }; }
       else if (body.do === "pause") { pth = "/api/pause"; send = { on: !!body.on }; }
       else if (body.do === "intake") { pth = "/api/intake"; send = { on: !!body.on }; }
+      else if (body.do === "node" && /^\d+$/.test(String(body.id)) && typeof body.node === "string" && /^[\w.' -]{0,40}$/.test(body.node)) { pth = "/api/job/" + body.id + "/move"; send = { node: body.node }; }
       else if (body.do === "move" && /^\d+$/.test(String(body.id)) && ["front", "sooner", "later", "back"].includes(body.act)) {
         // Line order goes through Home Base (its Front/Sooner/Later/Back buttons: condor_prio on waiting jobs only)
         const HB = (boxConf("HOMEBASE") || "https://beelink.tailcc6b31.ts.net:10025").replace(/\/+$/, "");
