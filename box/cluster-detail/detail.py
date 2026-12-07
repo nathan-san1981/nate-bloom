@@ -4,7 +4,8 @@
 GET /detail -> {"machines": {node: {...}}, "jobs": {id: {...}}, "t": now}
   machines: CPUs, load, CPU split (jobs / everything else), memory, temperature, what the owner is using, each slot's job and card, and the gpubox
             cards' live use (nvidia-smi over ssh).
-  jobs: started, ran, estimated time left: custom jobs ("run") from the time limit they were sent with (that limit
+  jobs: started, ran, estimated time left: from the job's own printed progress, else a list of pieces or time
+        budget in its command; else custom jobs ("run") from the time limit they were sent with (that limit
         is padded about 1.5x, so the guess is limit/1.5, and the limit is the latest it can run); other types from
         the median of the last finished jobs of that type (condor_history).
 Reads HTCondor (condor_q / condor_status / condor_history) on request only, cached 8 s (history 10 min), so it
@@ -102,6 +103,27 @@ def progress(tid, ran):
             left = (b - a) / rate if rate else None
             return a / b, left, f"its progress ({int(a)} of {int(b)})"
     return None
+BUDGET_RX = re.compile(r"\b[A-Z_]*MINUTES=(\d+(?:\.\d+)?)\b|--(?:max-|time-)?minutes[ =](\d+(?:\.\d+)?)")
+LIST_RX = re.compile(r"--(?:only|items|songs|files|ids|names)[ =]([^\s]+)")
+
+
+def from_command(tid, argv, ran):
+    """For jobs that print no progress: (fraction, seconds left, words) from what the command itself says, or None.
+    A list of pieces (--only a,b,c): how many of those names its output has mentioned so far.
+    A time budget (JUDGE_MINUTES=125, --minutes 40): it stops when the budget is used up."""
+    cmd = " ".join(str(a) for a in argv)
+    m = LIST_RX.search(cmd)
+    items = [x for x in m.group(1).split(",") if x] if m else []
+    if len(items) >= 3:
+        text = "\n".join(_lines(os.path.join(JOBS_DIR, tid, "stdout.txt"), -400_000, 400_000))
+        done = sum(1 for x in items if re.search(r"(?<![\w-])" + re.escape(x) + r"(?!\w)", text))
+        if done and ran > 30:
+            return done / len(items), (len(items) - done) * ran / done, f"pieces done ({done} of {len(items)})"
+    b = BUDGET_RX.search(cmd)
+    if b:
+        mins = float(b.group(1) or b.group(2))
+        return min(1.0, ran / (mins * 60)), max(0, mins * 60 - ran), f"its own time budget ({mins:g} min)"
+    return None
 hist = {"t": 0, "usual": {}}
 
 
@@ -191,6 +213,8 @@ def build():
         ran = now - start if start else 0
         est = basis = None; pct = None
         pr = progress(j["TandemId"], ran) if (running and j["TandemId"]) else None
+        if not (pr and pr[1] is not None) and running and j["TandemId"]:
+            pr = from_command(j["TandemId"], opts.get("argv") or [], ran) or pr
         if pr and pr[1] is not None:
             pct, est, basis = pr[0], ran + pr[1], pr[2]
         elif j["TandemType"] == "run" and limit:
