@@ -127,9 +127,10 @@ function eta(j, x) {
   const now = Date.now() / 1000;
   if (j.state !== "running") return x && x.est_s ? { main: "", line: "takes about " + dur(x.est_s), frac: null } : null;
   if (!x || !x.est_s) return { main: dur(now - j.since) + " so far", line: "no time estimate for this kind of job", frac: null };
-  const ran = now - x.start, left = x.est_s - ran;   // (est_s is rebuilt from the job's own progress every few seconds when it prints any)
+  const st = x.start || j.since; if (!st) return { main: "", line: "just started", frac: null };
+  const ran = now - st, left = x.est_s - ran;   // (est_s is rebuilt from the job's own progress every few seconds when it prints any)
   const main = left > 60 ? dur(left) + " left" : ran < x.est_s * 1.5 ? "almost done" : "running long";
-  let line = left > 60 ? "done about <b>" + clock(x.start + x.est_s) + "</b>" : "running " + dur(ran);
+  let line = left > 60 ? "done about <b>" + clock(st + x.est_s) + "</b>" : "running " + dur(ran);
   if (x.latest) line += " · latest " + clock(x.latest);
   return { main, line, frac: x.pct != null ? x.pct : Math.min(1, ran / x.est_s), over: left < 0, basis: x.basis };
 }
@@ -150,7 +151,10 @@ function jobFacts(j, x) {
 function draw(d) {
   window.__d = d;
   const D = d.detail || null, ms = d.machines || [];
-  const jobs = (d.jobs || []).slice().sort((a, b) => (ORDER[a.state] ?? 3) - (ORDER[b.state] ?? 3) || b.since - a.since);
+  const JX = id => (D && D.jobs && D.jobs[String(id)]) || {};
+  const jobs = (d.jobs || []).slice().sort((a, b) => (ORDER[a.state] ?? 3) - (ORDER[b.state] ?? 3)
+    || (a.state === "running" ? b.since - a.since : (JX(b.id).prio || 0) - (JX(a.id).prio || 0) || (JX(a.id).queued || a.since) - (JX(b.id).queued || b.since)));
+  let pos = 0; jobs.forEach(j => { j._pos = j.state === "running" || j.state === "held" ? 0 : ++pos; });
   const running = jobs.filter(j => j.state === "running"), rest = jobs.filter(j => j.state !== "running");
   const bad = (d.health || []).filter(h => !h.ok), allHeld = ms.length && ms.every(m => m.hold);
   $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.t === tab));
@@ -166,7 +170,7 @@ function draw(d) {
       const [pc, pw] = j.state === "running" ? ["p-work", "Running"] : j.state === "held" ? ["p-stuck", "Stuck"] : ["p-wait", "Waiting"];
       const slot = x && x.slot && D.machines[x.node] ? D.machines[x.node].slots.find(s => s.name === x.slot) : null;
       const where = j.state === "running" ? "on <b>" + esc(short(j.where)) + "</b>" + (slot && slot.card ? " · " + esc(slot.card) : slot ? " · CPU" : "")
-        : j.state === "held" ? esc(j.why ? j.why.replace(/^Error from [^:]+: /, "").split(". ")[0] : "stopped") : "in line for a free " + (x && x.gpu ? "card" : "machine");
+        : j.state === "held" ? esc(j.why ? j.why.replace(/^Error from [^:]+: /, "").split(". ")[0] : "stopped") : "<b>#" + j._pos + " in line</b> for a free " + (x && x.gpu ? "card" : "machine");
       return `<div class="card" data-id="${j.id}">
         <div class="r1"><span class="pill ${pc}">${pw}</span><span class="big nm">${esc(j.name || j.type)}</span></div>
         <div class="sm">${esc(j.type)} · ${where}</div>
@@ -183,7 +187,7 @@ function draw(d) {
       <div class="s"><span class="v">${nDone}</span><span class="l">done today</span></div><div class="s${nFail ? " bad" : ""}"><span class="v">${nFail}</span><span class="l">failed today${nCan ? " · " + nCan + " cancelled" : ""}</span></div></div>`;
     h += running.length ? running.map(row).join("") : `<div class="empty">Nothing running right now.<br>All quiet.</div>`;
     if (rest.length) h += `<div class="sec">Waiting / stuck</div>` + rest.map(row).join("");
-    if (jobs.length) h += `<div class="sm" style="text-align:center;color:var(--ink3)">Tap a job to cancel or retry it</div>`;
+    if (jobs.length) h += `<div class="sm" style="text-align:center;color:var(--ink3)">Tap a waiting job to move it up or down the line, or cancel it</div>`;
     if (!D && running.length) h += `<div class="sm" style="text-align:center;color:var(--ink3)">Time left shows once the helper runs on the beelink</div>`;
   }
 
@@ -211,6 +215,9 @@ function draw(d) {
         const legacyBusy = !X && sl[i] && (sl[i].activity === "Busy" || sl[i].state === "Claimed");
         const label = s.card ? card(s.card) : "CPU" + (s.cpus ? " · " + s.cpus + " threads" : "");
         const what = j ? esc(j.name || j.type) : legacyBusy ? "busy" : gone ? "—" : m.hold ? "not taking jobs" : "free";
+        const cl = !s.card && j && s.cpus && s.load != null ? Math.min(100, Math.round(100 * s.load / s.cpus)) : null;
+        if (cl != null) return `<div class="sl"><div class="k"><span style="flex:none">${esc(label)}</span><span class="gs">${Math.round(s.load * 10) / 10} of ${s.cpus} threads busy</span></div>
+          <div class="sm nm" style="-webkit-line-clamp:1">${what}</div><div class="meter"><b style="width:${cl}%"></b></div></div>`;
         if (!g && !j) return `<div class="sl"><div class="k"><span style="flex:none">${esc(label)}</span><span class="wh">· ${what}</span></div></div>`;
         return `<div class="sl"><div class="k"><span style="flex:none">${esc(label)}</span>${g ? `<span class="gs">${Math.round(g.use)}% busy · ${Math.round(g.temp)}°C${g.watts ? " · " + Math.round(g.watts) + " W" : ""}</span>` : ""}</div>
           <div class="sm nm" style="-webkit-line-clamp:1">${what}${g ? ` · ${gb(g.mem_used_mb)} of ${gb(g.mem_total_mb)} memory` : ""}</div>
@@ -294,9 +301,14 @@ $("#pane").onclick = e => {
   const mc = e.target.closest(".card[data-node]"); if (mc) return playSheet(mc.dataset.node, !!mc.dataset.hold);
   const jc = e.target.closest(".card[data-id]"); if (!jc) return;
   const j = (d.jobs || []).find(x => String(x.id) === jc.dataset.id); if (!j) return;
-  const b = []; if (j.state === "held") b.push({ t: "↻ Retry", c: "go", f: () => act({ do: "job", id: j.id, act: "retry" }, "Job " + j.id + " sent to retry") });
+  const b = [];
+  if (j.state !== "running" && j.state !== "held") {
+    const mv = (a, t, w) => b.push({ t, c: "go", f: () => act({ do: "move", id: j.id, act: a }, "Job " + j.id + " " + w) });
+    mv("front", "⇈ Next up", "is next up"); mv("sooner", "↑ Sooner", "moved up"); mv("later", "↓ Later", "moved down"); mv("back", "⇊ Last", "goes last");
+  }
+  if (j.state === "held") b.push({ t: "↻ Retry", c: "go", f: () => act({ do: "job", id: j.id, act: "retry" }, "Job " + j.id + " sent to retry") });
   b.push({ t: "✕ Cancel job", c: "stop", sure: true, f: () => act({ do: "job", id: j.id, act: "cancel" }, "Job " + j.id + " cancelled") });
-  sheet(j.name || j.type, j.type + " · job " + j.id + (j.where ? " · on " + short(j.where) : "") + (j.why ? "\n" + j.why.replace(/^Error from [^:]+: /, "") : "") + "\nCancelling a dropped file sends it to \"Not done\".", b);
+  sheet(j.name || j.type, j.type + " · job " + j.id + (j.where ? " · on " + short(j.where) : "") + (j.why ? "\n" + j.why.replace(/^Error from [^:]+: /, "") : "") + (j._pos ? "\n#" + j._pos + " in line. Moving it changes only the order; it can't bump a running job." : "") + "\nCancelling a dropped file sends it to \"Not done\".", b);
 };
 setInterval(() => { if (window.__d && !$("#sheet").classList.contains("on")) draw(window.__d); }, 15000);   // (time left counts down between updates)
 tick(); setInterval(tick, 5000);

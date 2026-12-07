@@ -181,7 +181,7 @@ def build():
     slots = af(["condor_status"], ["Name", "TandemNode", "JobId", "AssignedGPUs", "GPUs_DeviceName", "Cpus", "LoadAvg",
                                    "TandemTempC", "TandemMemAvailMB", "DetectedMemory", "DetectedCpus", "TandemOtherCpu",
                                    "TandemOtherCpuName", "TandemCpuCap", "EnteredCurrentActivity", "Activity", "TandemScratchFreeGB", "TandemThreads",
-                                   "TotalCondorLoadAvg", "LastHeardFrom"])
+                                   "TotalCondorLoadAvg", "LastHeardFrom", "CondorLoadAvg"])
     machines = {}
     for s in slots:
         n = s["TandemNode"] or s["Name"].split("@")[-1].split(".")[0]
@@ -196,13 +196,14 @@ def build():
         m["slots"].append({"name": s["Name"].split("@")[0], "job": (s["JobId"] or "").split(".")[0] or None,
                            "gpu": (s["AssignedGPUs"] or "")[:12] or None,
                            "card": (s["GPUs_DeviceName"] or "").replace("NVIDIA GeForce ", "") or None,
-                           "cpus": num(s["Cpus"]), "since": num(s["EnteredCurrentActivity"])})
+                           "cpus": num(s["Cpus"]), "since": num(s["EnteredCurrentActivity"]),
+                           "load": num(s["CondorLoadAvg"], 0)})              # cores this slot's job uses now
     for h in GPU_HOSTS:
         if h in machines:
             machines[h]["gpus"] = gpus(h)
     u = usual()
     jobs = {}
-    for j in af(["condor_q"], ["ClusterId", "JobStatus", "TandemType", "TandemOpts", "JobCurrentStartDate", "RemoteHost", "QDate", "RequestMemory", "NumJobStarts", "TandemClass", "TandemId"]):
+    for j in af(["condor_q"], ["ClusterId", "JobStatus", "JobPrio", "TandemType", "TandemOpts", "JobCurrentStartDate", "RemoteHost", "QDate", "RequestMemory", "NumJobStarts", "TandemClass", "TandemId"]):
         try:
             opts = json.loads(j["TandemOpts"] or "{}")
         except ValueError:
@@ -227,7 +228,7 @@ def build():
                                 "slot": (j["RemoteHost"] or "").split("@")[0] or None,
                                 "node": (j["RemoteHost"] or "").split("@")[-1].split(".")[0] or None,
                                 "gpu": bool(opts.get("gpu")), "mem_mb": num(j["RequestMemory"]), "vram_mb": num(opts.get("vram")),
-                                "pct": round(pct, 3) if pct is not None else None, "queued": num(j["QDate"]), "starts": int(num(j["NumJobStarts"], 0)), "bulk": j["TandemClass"] == "bulk"}
+                                "pct": round(pct, 3) if pct is not None else None, "queued": num(j["QDate"]), "starts": int(num(j["NumJobStarts"], 0)), "bulk": j["TandemClass"] == "bulk", "prio": int(num(j["JobPrio"], 0))}
     return {"t": now, "machines": machines, "jobs": jobs}
 
 

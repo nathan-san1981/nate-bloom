@@ -899,6 +899,11 @@ async function boxApi(req, ep) {
       else if (body.do === "hold" && typeof body.node === "string" && body.node) { pth = "/api/hold"; send = { node: body.node, on: !!body.on }; }
       else if (body.do === "pause") { pth = "/api/pause"; send = { on: !!body.on }; }
       else if (body.do === "intake") { pth = "/api/intake"; send = { on: !!body.on }; }
+      else if (body.do === "move" && /^\d+$/.test(String(body.id)) && ["front", "sooner", "later", "back"].includes(body.act)) {
+        // Line order goes through Home Base (its Front/Sooner/Later/Back buttons: condor_prio on waiting jobs only)
+        const HB = (boxConf("HOMEBASE") || "https://beelink.tailcc6b31.ts.net:10025").replace(/\/+$/, "");
+        const r = await net.fetch(HB + "/api/job", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: body.act, ids: [Number(body.id)] }), signal: AbortSignal.timeout(20000) });
+        let o = {}; try { o = await r.json(); } catch (e) {} return J(r.ok ? Object.assign({ ok: !!o.moved }, o, o.moved ? {} : { error: o.message || "not moved" }) : { ok: false, error: o.error || "home base " + r.status }, r.ok ? 200 : 502); }
       else return J({ ok: false, error: "not allowed" }, 400);
       const r = await net.fetch(T + pth, { method: "POST", headers: { "Content-Type": "application/json", "X-Tandem-UI": "1" }, body: JSON.stringify(send), signal: AbortSignal.timeout(15000) });
       let o = {}; try { o = await r.json(); } catch (e) {} return J(r.ok ? Object.assign({ ok: true }, o) : { ok: false, error: o.error || "tandem " + r.status }, r.ok ? 200 : 502); }
