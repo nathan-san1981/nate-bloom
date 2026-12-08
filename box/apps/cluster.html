@@ -26,6 +26,8 @@ button { font: inherit; color: inherit; }
 .tab.alert:not(.on) { color: var(--warn); }
 #pane { position: absolute; left: 0; right: 0; top: 78px; bottom: 0; overflow-y: auto; scrollbar-width: none; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 12px; }
 #pane::-webkit-scrollbar { display: none; }
+/* 2026-12-07: X-ray tab = the beelink's live Tandem X-ray page (tandem-xray.service, :8806, look only) */
+#xray { position: absolute; left: 0; right: 0; top: 78px; bottom: 0; width: 100%; height: calc(100% - 78px); border: 0; display: none; background: var(--bg); }
 /* state words */
 .pill { display: inline-flex; align-items: center; height: 38px; padding: 0 12px; border-radius: 9px; font-size: 22px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; flex: none; }
 .p-work { background: #2f2950; color: var(--acc); } .p-free { background: #1c3a2b; color: var(--ok); } .p-play { background: #45321c; color: var(--warn); }
@@ -95,9 +97,12 @@ button { font: inherit; color: inherit; }
   <button class="tab" data-t="pcs">Computers</button>
   <button class="tab" data-t="use">Usage</button>
   <button class="tab" data-t="done">Done</button>
+  <button class="tab" data-t="xray">X-ray</button>
   <button class="tab" data-t="ctl">Controls<span class="badge" id="bCtl" style="display:none"></span></button>
 </div>
 <div id="pane"></div>
+<button id="xrBack" class="bt" style="display:none;position:absolute;right:16px;bottom:16px;z-index:5">← Training</button>
+<iframe id="xray" title="Tandem X-ray" credentialless></iframe>   <!-- the box pages use COEP credentialless -->
 <div id="off"><div>Can't reach the cluster right now.<br><span style="font-size:26px">The box needs Wi-Fi and Tailscale, and the beelink must be on. Trying again every few seconds.</span></div></div>
 <div id="sheet"><div class="pan"><div class="h"></div><div class="sub2"></div><div class="acts"></div></div></div>
 <div id="toast"></div>
@@ -111,12 +116,21 @@ const short = n => String(n || "").replace(/\.tailcc6b31\.ts\.net$/, "").replace
 const card = c => String(c || "").replace(/^NVIDIA GeForce /, "");
 const gb = mb => (mb / 1024).toFixed(mb < 10240 ? 1 : 0) + " GB";
 const ORDER = { running: 0, idle: 1, waiting: 1, held: 2 };
-const TABS = ["jobs", "pcs", "use", "done", "ctl"], NT = TABS.length;
+const TABS = ["jobs", "pcs", "use", "done", "xray", "ctl"], NT = TABS.length;
+const XRAY = "https://beelink.tailcc6b31.ts.net:10027/?box=1";   // https: the box pages are app:// (secure), plain http frames are blocked
 let tab = localStorage.getItem("nb-cluster-tab") || "jobs", fails = 0;
 if (!TABS.includes(tab)) tab = "jobs";
 
 $("#home").onclick = () => { if (B && B.go) B.go("home"); else location.href = "home.html"; };
-function setTab(t) { tab = t; localStorage.setItem("nb-cluster-tab", t); $("#pane").scrollTop = 0; if (window.__d) draw(window.__d); }
+let xrMode = localStorage.getItem("nb-cluster-xr") || "train", XR = null;   // X-ray tab: training progress (from the ThinkPad, no pictures) or the Tandem build page
+function showXray() {
+  const X = $("#xray"), on = tab === "xray" && xrMode === "build";
+  if (on && !X.getAttribute("src")) X.src = XRAY;
+  X.style.display = on ? "block" : "none"; $("#pane").style.display = on ? "none" : "";
+  $("#xrBack").style.display = on ? "" : "none";
+  $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.t === tab));
+}
+function setTab(t) { tab = t; localStorage.setItem("nb-cluster-tab", t); $("#pane").scrollTop = 0; showXray(); if (t === "xray") tickXr(); if (window.__d) draw(window.__d); }
 $$(".tab").forEach(b => b.onclick = () => setTab(b.dataset.t));
 addEventListener("keydown", e => {   // arrows / knob: tabs; up/down scroll; Esc: back
   if ($("#sheet").classList.contains("on")) { if (e.key === "Escape" || e.key === "Backspace") closeSheet(); return; }
@@ -166,7 +180,7 @@ function draw(d) {
   let pos = 0; jobs.forEach(j => { j._pos = j.state === "running" || j.state === "held" ? 0 : ++pos; });
   const running = jobs.filter(j => j.state === "running"), rest = jobs.filter(j => j.state !== "running");
   const bad = (d.health || []).filter(h => !h.ok), allHeld = ms.length && ms.every(m => m.hold);
-  $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.t === tab));
+  showXray();
   $("#bJobs").textContent = jobs.length; $("#bJobs").style.display = jobs.length ? "" : "none";
   const ctlAlert = bad.length + (allHeld ? 1 : 0) + (d.intake ? 0 : 1);
   $("#bCtl").textContent = bad.length ? "⚠ " + bad.length : "!"; $("#bCtl").style.display = ctlAlert ? "" : "none";
@@ -271,6 +285,30 @@ function draw(d) {
       + (acts.length ? acts.join("") : `<div class="empty">Nothing finished lately.</div>`);
   }
 
+  if (tab === "xray" && xrMode === "train") {
+    const runs = XR && XR.runs || [], live = runs.filter(r => r.live);
+    const ago = t => t ? dur(Date.now() / 1000 - t) + " ago" : "";
+    const chart = c => { if (!c || c.length < 2) return "";
+      const W = 1000, H = 160, xs = c.map(p => p[0]), ys = c.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs);
+      const sorted = ys.slice().sort((a, b) => a - b), y1 = sorted[Math.floor(sorted.length * .97)] || Math.max(...ys), y0 = Math.min(...ys);
+      const pt = p => ((p[0] - x0) / Math.max(1, x1 - x0) * W).toFixed(1) + "," + (H - 6 - (Math.min(p[1], y1) - y0) / Math.max(1e-9, y1 - y0) * (H - 12)).toFixed(1);
+      return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:150px;background:var(--tile2);border-radius:10px"><polyline fill="none" stroke="var(--acc)" stroke-width="3" vector-effect="non-scaling-stroke" points="${c.map(pt).join(" ")}"/></svg>
+        <div class="facts" style="display:flex;justify-content:space-between"><span>step ${x0}</span><span>error ${y0.toFixed(3)} – ${y1.toFixed(3)} (lower is better)</span><span>step ${x1}</span></div>`; };
+    const card = (r, big) => { const f = r.total ? Math.min(1, (r.step || 0) / r.total) : null;
+      return `<div class="card" style="cursor:default"><div class="r1"><span class="pill ${r.live ? "p-work" : "p-wait"}">${r.live ? "Running" : "Finished"}</span><span class="big nm">${esc(r.name)}</span>${r.loss != null ? `<span class="tp">error ${Number(r.loss).toFixed(3)}</span>` : ""}</div>
+        <div class="sm">${r.total ? `step <b>${r.step || 0}</b> of ${r.total}` : ""}${r.status ? " · " + esc(r.status) : ""}${r.updated ? " · updated " + ago(r.updated) : ""}</div>
+        ${f != null ? `<div class="bar"><b style="width:${Math.round(f * 100)}%"></b></div>` : ""}
+        ${big ? chart(r.curve) : ""}${big && r.info && r.info.length ? `<div class="facts">${r.info.map(esc).join(" · ")}</div>` : ""}
+        ${big && r.events && r.events.length ? `<div class="facts" style="white-space:pre-line">${r.events.slice(-5).map(esc).join("\n")}</div>` : ""}</div>`; };
+    h = `<div class="r1"><span class="sec" style="margin:0">Training X-ray · progress only, no pictures</span><button class="bt" id="xrBuild" style="margin-left:auto;height:56px">Tandem build page →</button></div>`;
+    if (!XR) h += `<div class="empty">Reading the X-ray from the ThinkPad…</div>`;
+    else if (XR.ok === false) h += `<div class="empty">${esc(XR.error || "The ThinkPad isn't answering")}<br><span class="sm">The training X-ray lives on the ThinkPad; it shows here when the ThinkPad is on and online.</span></div>`;
+    else {
+      const first = live.length ? live : runs.slice(0, 1);
+      h += first.map(r => card(r, true)).join("") + (runs.length > first.length ? `<div class="sec">Earlier</div>` + runs.filter(r => !first.includes(r)).slice(0, 6).map(r => card(r, false)).join("") : "");
+    }
+  }
+
   if (tab === "ctl") {
     h = `<div class="ctl"><div class="tx"><div class="big">Whole cluster</div><div class="sm">${allHeld ? "<b>Paused</b>: every computer is in Play mode" : "<b>Running</b>: computers take jobs"}</div></div>
         <button class="bt ${allHeld ? "go" : "stop"}" id="pauseAll">${allHeld ? "▶ Resume all" : "⏸ Pause all"}</button></div>
@@ -284,7 +322,12 @@ function draw(d) {
   const P = $("#pane"), keep = P.scrollTop; P.innerHTML = h; P.scrollTop = keep;
 }
 
+async function tickXr() {
+  try { const r = await fetch("/api/xray", { cache: "no-store" }); XR = await r.json(); } catch (e) { XR = { ok: false, error: "The ThinkPad isn't answering" }; }
+  if (tab === "xray" && xrMode === "train" && window.__d && !$("#sheet").classList.contains("on")) draw(window.__d);
+}
 async function tick() {
+  if (tab === "xray" && xrMode === "train") tickXr();
   try {
     const r = await fetch("/api/cluster", { cache: "no-store" }); if (!r.ok) throw new Error(r.status);
     const d = await r.json(); if (!d || d.ok === false) throw new Error(d && d.error);
@@ -314,7 +357,9 @@ $("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
 function playSheet(node, held) { const nm = short(node);
   sheet(nm, held ? nm + " is in Play mode: it takes no jobs, so it's all yours." : "Play mode frees " + nm + " for you: it stops taking jobs, and anything running there goes back in line and runs again later. Nothing is lost.",
     [{ t: held ? "▶ Take jobs again" : "⏸ Play mode", c: held ? "go" : "stop", f: () => act({ do: "hold", node, on: !held }, nm + (held ? " takes jobs again" : " is in Play mode")) }]); }
+$("#xrBack").onclick = () => { xrMode = "train"; localStorage.setItem("nb-cluster-xr", xrMode); showXray(); if (window.__d) draw(window.__d); };
 $("#pane").onclick = e => {
+  if (e.target.closest("#xrBuild")) { xrMode = "build"; localStorage.setItem("nb-cluster-xr", xrMode); showXray(); return; }
   const d = window.__d || {}, ms = d.machines || [];
   if (e.target.closest("#pauseAll")) { const on = !(ms.length && ms.every(m => m.hold));
     return sheet(on ? "Pause the whole cluster?" : "Resume the whole cluster?", on ? "Play mode on every computer: nothing new starts, and running jobs go back in line. Nothing is lost." : "Every computer takes jobs again.",
@@ -345,7 +390,7 @@ async function jobSheet(id, where) {
   }
 }
 setInterval(() => { if (window.__d && !$("#sheet").classList.contains("on")) draw(window.__d); }, 15000);   // (time left counts down between updates)
-tick(); setInterval(tick, 5000); setInterval(() => { if (tab === "use" && !document.hidden) tick(); }, 2500);   // Usage tab: twice as often
+showXray(); tick(); setInterval(tick, 5000); setInterval(() => { if (tab === "use" && !document.hidden) tick(); }, 2500);   // Usage tab: twice as often
 </script>
 </body>
 </html>

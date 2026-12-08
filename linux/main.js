@@ -894,6 +894,9 @@ async function boxApi(req, ep) {
       try { const r2 = await net.fetch((boxConf("TANDEM_DETAIL") || T.replace(/:\d+$/, ":8742")) + "/detail", { cache: "no-store", signal: AbortSignal.timeout(5000) }); if (r2.ok) d.detail = await r2.json(); } catch (e) {}
       return J(d); }
     // (box) Cluster controls: only the dashboard's own buttons (job retry/cancel, one machine's Play mode, pause all, drop folders)
+    if (ep === "xray") {   // training X-ray, progress only (ThinkPad xray-lite: no pictures, short names)
+      try { const r = await net.fetch(boxConf("XRAY_LITE") || "http://100.66.13.117:8797/lite", { signal: AbortSignal.timeout(6000) }); return J(await r.json()); }
+      catch (e) { return J({ ok: false, error: "The ThinkPad isn't answering" }); } }
     if (ep.startsWith("cluster/where")) { const id = (ep.match(/^cluster\/where\/(\d+)$/) || [])[1]; if (!id) return J({ ok: false, error: "no id" }, 400);
       const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, "");
       const r = await net.fetch(T + "/api/job/" + id + "/where", { signal: AbortSignal.timeout(10000) }); let o = {}; try { o = await r.json(); } catch (e) {}
