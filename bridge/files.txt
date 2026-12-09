@@ -1,0 +1,14 @@
+/dev/shm:
+total 4528
+drwxrwxrwt  2 root     root         120 Dec  9 01:22 .
+drwxr-xr-x 17 root     root        3940 Dec  9 01:10 ..
+-rw-------  1 root     root       82488 Dec  9 01:10 libpod_lock
+-rw-------  1 runner   runner     82488 Dec  9 01:10 libpod_rootless_lock_1001
+-rw-r-----  1 www-data www-data    4096 Dec  9 01:10 mono.759
+-rw-rw-rw-  1 runner   runner   4459168 Dec  9 01:18 nate-bloom-bridge
+
+/home/runner/.clap:
+total 32
+drwxr-xr-x  2 runner runner  4096 Dec  9 01:18 .
+drwxr-x--- 16 runner runner  4096 Dec  9 01:19 ..
+-rwxr-xr-x  1 runner runner 22664 Dec  9 01:18 NateBloomBridge.clap

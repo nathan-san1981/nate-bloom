@@ -1,0 +1,6 @@
+[W][01178.553707] mod.rt       | [     module-rt.c:  224 translate_error()] RTKit error: org.freedesktop.DBus.Error.AccessDenied
+[W][01178.553794] mod.rt       | [     module-rt.c:  526 set_nice()] could not set nice-level to -11: Permission denied
+[E][01178.554781] spa.dbus     | [          dbus.c:  349 impl_connection_get()] Failed to connect to session bus: Unable to autolaunch a dbus-daemon without a $DISPLAY for X11
+[E][01178.554808] mod.portal   | [ module-portal.c:  346 pipewire__module_init()] Failed to connect to session bus: Input/output error
+[W][01178.556929] mod.rt       | [     module-rt.c:  224 translate_error()] RTKit error: org.freedesktop.DBus.Error.AccessDenied
+[W][01178.556956] mod.rt       | [     module-rt.c:  716 impl_acquire_rt()] could not make thread 7640 realtime using RTKit: Permission denied

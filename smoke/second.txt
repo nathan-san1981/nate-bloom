@@ -1,0 +1,4 @@
+Authorization required, but no authorization protocol specified
+[3631:1209/011957.338412:ERROR:ui/ozone/platform/x11/ozone_platform_x11.cc:257] Missing X server or $DISPLAY
+[3631:1209/011957.338440:ERROR:ui/aura/env.cc:262] The platform failed to initialize.  Exiting.
+[3631:1209/011957.341515:ERROR:dbus/bus.cc:406] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")

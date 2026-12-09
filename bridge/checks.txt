@@ -1,0 +1,18 @@
+PASS the app installed the plugin in ~/.clap · /home/runner/.clap/NateBloomBridge.clap
+PASS the bridge is up in the app (shared memory) · {"ok":true,"why":"","plugin":{"path":"/home/runner/.clap/NateBloomBridge.clap","installed":true,"why":"","updated":false}}
+latency 2688
+note at 48000 -> sound from 51995: +83.23 ms after · rms 0.0381
+note at 168000 -> sound from 171178: +66.21 ms after · rms 0.0374
+note at 288000 -> sound from 291163: +65.90 ms after · rms 0.0363
+before the first note: rms 0.00000 · between (2.5 s after an off): 0.00164
+PASS e:pluck: the notes come back ([83.56, 67.25, 66.83] ms after each, the plugin's latency 56.0 ms) · {"notes":3,"late":2,"leads":[-8.1,2.7,8,0.8,3.6,10.8]}
+FAIL e:pluck: in time once the host makes up the latency (within 8 ms; CI's audio has no real device, so this one is a guide) · [11.2, 10.8]
+latency 2688
+note at 48000 -> sound from 51741: +77.94 ms after · rms 0.0183
+note at 168000 -> sound from 164044: -82.42 ms after · rms 0.0163
+note at 288000 -> sound from 284070: -81.88 ms after · rms 0.0174
+before the first note: rms 0.00000 · between (2.5 s after an off): 0.00217
+PASS stack: the notes come back ([79.94, 72.92, 71.94] ms after each, the plugin's latency 56.0 ms) · {"notes":3,"late":2,"leads":[0,1.9,6.3,4.9,7.2,8.5]}
+FAIL stack: in time once the host makes up the latency (within 8 ms; CI's audio has no real device, so this one is a guide) · [16.9, 15.9]
+PASS no page errors · []
+RESULT FAILED: e:pluck: in time once the host makes up the latency (within 8 ms; CI's audio has no real device, so this one is a guide); stack: in time once the host makes up the latency (within 8 ms; CI's audio has no real device, so this one is a guide)

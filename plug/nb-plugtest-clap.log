@@ -1,0 +1,17 @@
+create sine
+gui create
+gui parent 10485761 child 12582913
+gui destroy
+destroy procs=6314 ticks=92 mainOk=1 audioOk=1 gain=0.500
+create gain
+destroy procs=2980 ticks=0 mainOk=1 audioOk=1 gain=0.500
+create gain
+create sine
+gui create
+gui parent 10485761 child 12582913
+gui destroy
+destroy procs=6309 ticks=88 mainOk=1 audioOk=1 gain=0.500
+create gain
+destroy procs=2984 ticks=0 mainOk=1 audioOk=1 gain=0.500
+create gain
+create sine

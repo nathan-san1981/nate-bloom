@@ -1,0 +1,8 @@
+M 01:30:07.501473             mod.rt ../src/modules/module-rt.c:224:translate_error: RTKit error: org.freedesktop.DBus.Error.AccessDenied
+M 01:30:07.501534             mod.rt ../src/modules/module-rt.c:526:set_nice: could not set nice-level to -11: Permission denied
+M 01:30:07.504744             mod.rt ../src/modules/module-rt.c:224:translate_error: RTKit error: org.freedesktop.DBus.Error.AccessDenied
+M 01:30:07.504764             mod.rt ../src/modules/module-rt.c:716:impl_acquire_rt: could not make thread 7646 realtime using RTKit: Permission denied
+Error acquiring session bus address: Cannot autolaunch D-Bus without X11 $DISPLAY
+W 01:30:07.512089       GLib-GObject (null):(null):(null): invalid unclassed pointer in cast to 'WpTransition'
+C 01:30:07.512096      wp-transition (null):(null):(null): wp_transition_return_error: assertion 'WP_IS_TRANSITION (self)' failed
+M 01:30:07.512519        wireplumber ../src/main.c:346:on_disconnected: disconnected from pipewire
