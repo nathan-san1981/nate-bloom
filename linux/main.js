@@ -886,13 +886,22 @@ async function boxApi(req, ep) {
     if (ep === "sink") { const id = parseInt(body && body.id, 10); if (!(id > 0)) return J(null);
       const ok = await new Promise(res => execFile("wpctl", ["set-default", String(id)], { timeout: 5000 }, err => res(!err))); return J(ok ? { ok: true } : null); }
     if (ep === "app") { const to = body && body.to === "home" ? "home" : body && body.to === "keys" ? "keys" : "bloom"; setTimeout(() => boxGo(to), 50); return J({ ok: true }); }
+    // (box) words that must never show on the box screen (one per line, regexp allowed) live only on the box, in
+    // ~/.config/nb-box-private.txt (not in this repo); any text that has one becomes "Private job"
+    function boxHidePrivate(d) {
+      let words = []; try { words = fs.readFileSync(path.join(app.getPath("home"), ".config", "nb-box-private.txt"), "utf8").split("\n").map(s => s.trim()).filter(s => s && !s.startsWith("#")); } catch (e) {}
+      if (!words.length) return d;
+      let rx; try { rx = new RegExp(words.join("|"), "i"); } catch (e) { return d; }
+      const walk = v => typeof v === "string" ? (rx.test(v) ? "Private job" : v) : Array.isArray(v) ? v.map(walk)
+        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+      return walk(d); }
     // (box) Cluster: the Tandem dashboard's state (TANDEM= in /etc/nb-box.conf, default the beelink over Tailscale), look only
     if (ep === "cluster") { const T = (boxConf("TANDEM") || "http://beelink:8740").replace(/\/+$/, "");
       const r = await net.fetch(T + "/api/state", { cache: "no-store", signal: AbortSignal.timeout(6000) }); if (!r.ok) return J({ ok: false, error: "tandem " + r.status }, 502);
       const d = await r.json();
       // more detail (time left, each card's use, load and memory) from the look-only cluster-detail helper; the screen works without it
       try { const r2 = await net.fetch((boxConf("TANDEM_DETAIL") || T.replace(/:\d+$/, ":8742")) + "/detail", { cache: "no-store", signal: AbortSignal.timeout(5000) }); if (r2.ok) d.detail = await r2.json(); } catch (e) {}
-      return J(d); }
+      return J(boxHidePrivate(d)); }
     // (box) Cluster controls: only the dashboard's own buttons (job retry/cancel, one machine's Play mode, pause all, drop folders)
     if (ep === "xray") {   // training X-ray, progress only (ThinkPad xray-lite: no pictures, short names)
       try { const r = await net.fetch(boxConf("XRAY_LITE") || "http://100.66.13.117:8797/lite", { signal: AbortSignal.timeout(6000) }); return J(await r.json()); }

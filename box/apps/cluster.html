@@ -151,7 +151,10 @@ function eta(j, x) {
   if (j.state !== "running") return x && x.est_s ? { main: "", line: "takes about " + dur(x.est_s), frac: null } : null;
   if (!x || !x.est_s) return { main: dur(now - j.since) + " so far", line: "no time estimate for this kind of job", frac: null };
   const st = x.start || j.since; if (!st) return { main: "", line: "just started", frac: null };
-  const ran = now - st, left = x.est_s - ran;   // (est_s is rebuilt from the job's own progress every few seconds when it prints any)
+  const ran = now - st;   // (est_s is rebuilt from the job's own progress every few seconds when it prints any)
+  let left = x.est_s - ran;
+  // a job's own "N s left" can be a per-piece figure: when it says under a minute but is under 90% done, go by how far along it is
+  if (left <= 60 && x.pct != null && x.pct > 0 && x.pct < 0.9 && ran > 10) { left = ran * (1 - x.pct) / x.pct; x = { ...x, est_s: ran + left }; }
   const main = left > 60 ? dur(left) + " left" : ran < x.est_s * 1.5 ? "almost done" : "running long";
   let line = left > 60 ? "done about <b>" + clock(st + x.est_s) + "</b>" : "running " + dur(ran);
   if (x.latest) line += " · latest " + clock(x.latest);
