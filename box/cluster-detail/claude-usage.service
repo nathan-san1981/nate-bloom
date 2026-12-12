@@ -1,0 +1,7 @@
+[Unit]
+Description=Claude usage counts for the Pi box's Claude tab (look only)
+
+[Service]
+Type=oneshot
+Nice=15
+ExecStart=/usr/bin/python3 %h/cluster-detail/claude_usage.py --local

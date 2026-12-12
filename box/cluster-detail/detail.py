@@ -278,6 +278,118 @@ def build():
     return {"t": now, "machines": machines, "jobs": jobs}
 
 
+# ---- Claude tab (2026-12-12): Claude's tokens per chat this week vs. what the home computers did per job ----
+# claude-<machine>.json files sit next to this script (claude_usage.py writes/pushes them). Prices = Anthropic's
+# paid-API list prices per million tokens [in, out, cache read]; cache writes cost 1.25x (5 min) / 2x (1 hour) of
+# input. The subscription doesn't charge per token: this is only "what it would cost on the API", a size measure.
+PRICES = [("opus-5-5", 4, 20, .2), ("opus-5", 5, 25, .5), ("opus-4", 5, 25, .5), ("fable-5-2", 8, 40, .2),
+          ("fable", 10, 50, 1), ("mythos", 10, 50, 1), ("sonnet-5-5", 2, 10, .1), ("sonnet", 2, 10, .2),
+          ("haiku-5-5", .1, .5, .01), ("haiku", 1, 5, .1)]
+KWH_CPU_H, KWH_CARD_H, USD_KWH = 0.012, 0.15, 0.14     # rough: one busy core ~12 W, one busy card ~150 W, St. Louis power
+claude_cache = {"t": 0, "data": None}
+HERE = os.path.dirname(os.path.abspath(__file__))
+PIECE_RX = re.compile(r"[\s·:#(\[-]*(?:piece|part|item)?\s*\d+\s*(?:/|of)\s*\d+\s*[)\]]?\s*$", re.I)
+COPY_RX = re.compile(r"\s*\(\d+\)\s*$")       # "Fit Listener auto-judge (1)"
+
+
+def price(model):
+    for k, i, o, r in PRICES:
+        if k in model:
+            return i, o, r
+    return 4, 20, .2
+
+
+def claude_tab():
+    if time.time() - claude_cache["t"] < 300:
+        return claude_cache["data"]
+    now = time.time()
+    files, limits = [], None
+    for f in sorted(os.listdir(HERE)):
+        if f.startswith("claude-") and f.endswith(".json"):
+            try:
+                d = json.load(open(os.path.join(HERE, f)))
+            except (OSError, ValueError):
+                continue
+            files.append(d)
+            l = d.get("limits")
+            if l and (not limits or l.get("seen", 0) > limits.get("seen", 0)):
+                limits = l
+    week = (limits or {}).get("seven_day") or {}
+    reset = num(week.get("resets_at"))
+    start = reset - 7 * 86400 if reset and reset > now else now - 7 * 86400
+    tot = defaultdict(float); models = defaultdict(float); chats = []
+    for d in files:
+        for c in d.get("chats", []):
+            t = defaultdict(float); mus = defaultdict(float); last = 0
+            for h, ms in c.get("hours", {}).items():
+                if int(h) * 3600 + 3600 < start:
+                    continue
+                last = max(last, int(h) * 3600 + 1800)
+                for m, v in ms.items():
+                    i, o, r = price(m)
+                    usd = (v[0] * i + v[1] * i * 1.25 + v[2] * i * 2 + v[3] * r + v[4] * o) / 1e6
+                    for k, x in zip(("in", "write", "write", "read", "out", "requests"), v):
+                        t[k] += x
+                    t["usd"] += usd; mus[m] += usd
+            if not t:
+                continue
+            main = max(mus, key=mus.get).replace("claude-", "")
+            for k, x in t.items():
+                tot[k] += x
+            for m, x in mus.items():
+                if x > 0.005:
+                    models[m.replace("claude-", "")] += x
+            chats.append({"subject": c.get("subject") or "?", "machine": d.get("machine"), "model": main, "last": last,
+                          "tokens": round(t["in"] + t["write"] + t["read"] + t["out"]), "out": round(t["out"]),
+                          "requests": int(t["requests"]), "usd": round(t["usd"], 2)})
+    chats.sort(key=lambda c: -c["usd"])
+    # the home computers: every Tandem job that finished since the week started
+    jobs = {}
+    for r in af(["condor_history", "-completedsince", str(int(start))],
+                ["TandemName", "TandemType", "RemoteWallClockTime", "RemoteUserCpu", "RemoteSysCpu", "TandemWantsGPU",
+                 "LastRemoteHost", "JobStatus", "TandemOrigin"]):
+        name = COPY_RX.sub("", PIECE_RX.sub("", (r["TandemName"] or r["TandemType"] or "job").strip())) or "job"
+        wall, cpu = num(r["RemoteWallClockTime"], 0), num(r["RemoteUserCpu"], 0) + num(r["RemoteSysCpu"], 0)
+        node = (r["LastRemoteHost"] or "").split("@")[-1].split(".")[0]
+        card = wall if r["TandemWantsGPU"] == "true" and node in GPU_HOSTS else 0     # built-in graphics: counted as CPU only
+        j = jobs.setdefault(name, {"name": name, "runs": 0, "wall_h": 0, "cpu_h": 0, "card_h": 0, "machines": set(),
+                                   "failed": 0, "by_claude": r["TandemOrigin"] == "claude"})
+        j["runs"] += 1; j["wall_h"] += wall / 3600; j["cpu_h"] += cpu / 3600; j["card_h"] += card / 3600
+        j["failed"] += r["JobStatus"] != "4"
+        if r["LastRemoteHost"]:
+            j["machines"].add(r["LastRemoteHost"].split("@")[-1].split(".")[0])
+    local = []
+    for j in jobs.values():
+        kwh = j["cpu_h"] * KWH_CPU_H + j["card_h"] * KWH_CARD_H
+        local.append(dict(j, machines=sorted(j["machines"]), kwh=round(kwh, 2), usd=round(kwh * USD_KWH, 2),
+                          wall_h=round(j["wall_h"], 2), cpu_h=round(j["cpu_h"], 2), card_h=round(j["card_h"], 2)))
+    local.sort(key=lambda j: -j["kwh"])
+    lt = {k: round(sum(j[k] for j in local), 2) for k in ("wall_h", "cpu_h", "card_h", "kwh", "usd", "runs")}
+    data = {"t": now, "start": start, "reset": reset, "limits": limits,
+            "claude": {"total": {k: round(v, 2) for k, v in tot.items()}, "models": {k: round(v, 2) for k, v in models.items()},
+                       "chats": chats[:40], "n_chats": len(chats), "machines": [d.get("machine") for d in files],
+                       "fresh": {d.get("machine"): d.get("t") for d in files}},
+            "local": {"total": lt, "jobs": local[:40], "n_jobs": len(local)},
+            "rates": {"kwh_cpu_h": KWH_CPU_H, "kwh_card_h": KWH_CARD_H, "usd_kwh": USD_KWH}}
+    claude_cache["data"], claude_cache["t"] = data, now
+    return data
+
+
+
+def claude_refresh():
+    """Rebuild the Claude tab in the background (the box waits only 5 s for /detail), at most every 5 min."""
+    if claude_cache.get("busy") or time.time() - claude_cache["t"] < 300:
+        return
+    claude_cache["busy"] = True
+    def go():
+        try:
+            cache["claude"] = claude_tab()
+        except Exception as e:
+            cache["claude"] = {"error": str(e)[:200]}; claude_cache["t"] = time.time()
+        finally:
+            claude_cache["busy"] = False
+    threading.Thread(target=go, daemon=True).start()
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -288,8 +400,9 @@ class H(BaseHTTPRequestHandler):
         with lock:
             if not cache["data"] or time.time() - cache["t"] > 8:
                 cache["data"], cache["t"] = build(), time.time()
+                claude_refresh()
             looked["t"] = time.time()
-            body = json.dumps(dict(cache["data"], usage={k: v for k, v in usage.items() if time.time() - v["t"] < 30})).encode()
+            body = json.dumps(dict(cache["data"], claude=cache.get("claude"), usage={k: v for k, v in usage.items() if time.time() - v["t"] < 30})).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json"); self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
@@ -299,6 +412,8 @@ if __name__ == "__main__":
     import sys
     if "--once" in sys.argv:
         print(json.dumps(build(), indent=1)); raise SystemExit
+    if "--claude" in sys.argv:
+        print(json.dumps(claude_tab(), indent=1, default=str)); raise SystemExit
     threading.Thread(target=sampler, daemon=True).start()
     servers = []
     for h in HOSTS:

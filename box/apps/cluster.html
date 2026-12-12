@@ -28,6 +28,13 @@ button { font: inherit; color: inherit; }
 #pane::-webkit-scrollbar { display: none; }
 /* 2026-12-07: X-ray tab = the beelink's live Tandem X-ray page (tandem-xray.service, :8806, look only) */
 #xray { position: absolute; left: 0; right: 0; top: 78px; bottom: 0; width: 100%; height: calc(100% - 78px); border: 0; display: none; background: var(--bg); }
+/* 2026-12-12: Claude tab = this week's Claude use (tokens per chat) next to what the home computers did per job */
+.cl { display: flex; gap: 12px; flex: none; } .cl > .card { flex: 1; cursor: default; }
+.cl .hd { font-size: 24px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); }
+.crow { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
+.crow .n { font-size: 27px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crow .v { font-size: 27px; font-weight: 800; white-space: nowrap; } .crow .f { grid-column: 1 / -1; font-size: 22px; color: var(--ink3); }
+.crow .bar { grid-column: 1 / -1; height: 8px; }
 /* state words */
 .pill { display: inline-flex; align-items: center; height: 38px; padding: 0 12px; border-radius: 9px; font-size: 22px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; flex: none; }
 .p-work { background: #2f2950; color: var(--acc); } .p-free { background: #1c3a2b; color: var(--ok); } .p-play { background: #45321c; color: var(--warn); }
@@ -96,6 +103,7 @@ button { font: inherit; color: inherit; }
   <button class="tab" data-t="jobs">Jobs<span class="badge" id="bJobs"></span></button>
   <button class="tab" data-t="pcs">Computers</button>
   <button class="tab" data-t="use">Usage</button>
+  <button class="tab" data-t="claude">Claude</button>
   <button class="tab" data-t="done">Done</button>
   <button class="tab" data-t="xray">X-ray</button>
   <button class="tab" data-t="ctl">Controls<span class="badge" id="bCtl" style="display:none"></span></button>
@@ -116,7 +124,7 @@ const short = n => String(n || "").replace(/\.tailcc6b31\.ts\.net$/, "").replace
 const card = c => String(c || "").replace(/^NVIDIA GeForce /, "");
 const gb = mb => (mb / 1024).toFixed(mb < 10240 ? 1 : 0) + " GB";
 const ORDER = { running: 0, idle: 1, waiting: 1, held: 2 };
-const TABS = ["jobs", "pcs", "use", "done", "xray", "ctl"], NT = TABS.length;
+const TABS = ["jobs", "pcs", "use", "claude", "done", "xray", "ctl"], NT = TABS.length;
 const XRAY = "https://beelink.tailcc6b31.ts.net:10027/?box=1";   // https: the box pages are app:// (secure), plain http frames are blocked
 let tab = localStorage.getItem("nb-cluster-tab") || "jobs", fails = 0;
 if (!TABS.includes(tab)) tab = "jobs";
@@ -269,6 +277,38 @@ function draw(d) {
         ${gv.length ? `<div class="ugrp" style="flex:${Math.max(4, gv.length * 3)}">${bars(gv, "var(--ok)", gl)}<div class="ul">${g ? "graphics cards" : "graphics"}</div></div>` : ""}
         ${mem != null ? `<div class="ugrp" style="flex:4">${bars([mem], "#c9a0ff", [gb(X.mem_total_mb - (X.mem_free_mb || 0))])}<div class="ul">memory</div></div>` : ""}</div></div>`;
     }).join("") + `</div><div class="sm" style="text-align:center;color:var(--ink3)">Each bar is one part, full height = 100% busy · orange = 90% or more · updates every few seconds</div>`;
+  }
+
+
+  if (tab === "claude") {
+    const C = D && D.claude, kn = v => v >= 1e9 ? (v / 1e9).toFixed(1) + " B" : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + " M" : v >= 1e3 ? Math.round(v / 1e3) + " K" : String(Math.round(v || 0));
+    const usd = v => v > 0 && v < .01 ? "<1¢" : "$" + (v >= 100 ? Math.round(v) : (v || 0).toFixed(v >= 10 ? 0 : 2)), hr = v => v >= 10 ? Math.round(v) + " h" : v >= 1 ? v.toFixed(1) + " h" : Math.round(v * 60) + " min";
+    const day = t => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    if (!C) h = `<div class="empty">Reading Claude's use from the beelink helper…</div>`;
+    else if (C.error) h = `<div class="empty">Couldn't read it: ${esc(C.error)}</div>`;
+    else {
+      const L = C.limits || {}, wk = L.seven_day || {}, fh = L.five_hour || {}, ct = C.claude.total || {}, lt = C.local.total || {};
+      const nC = C.claude.n_chats || 0, nJ = C.local.n_jobs || 0, stale = L.seen && Date.now() / 1000 - L.seen > 3 * 3600;
+      const meter = (p, lab, reset) => `<div class="s${p >= 80 ? " bad" : ""}"><span class="v">${p != null ? Math.round(p) + "%" : "–"}</span><span class="l">${lab}${reset ? " · resets " + day(reset) : ""}</span><div class="bar${p >= 80 ? " over" : ""}" style="margin-top:6px"><b style="width:${Math.min(100, p || 0)}%"></b></div></div>`;
+      h = `<div class="strip">${meter(wk.used_percentage, "of Claude's week used", wk.resets_at)}${fh.used_percentage != null ? meter(fh.used_percentage, "of the 5-hour limit", fh.resets_at) : ""}
+        <div class="s"><span class="v">${kn((ct.in || 0) + (ct.write || 0) + (ct.read || 0) + (ct.out || 0))}</span><span class="l">Claude tokens this week</span></div>
+        <div class="s"><span class="v">${hr((lt.cpu_h || 0))}</span><span class="l">CPU-hours on your computers</span></div></div>`
+        + (stale ? `<div class="facts" style="text-align:center">Week % as of ${day(L.seen)} (it updates whenever a Claude chat is open)</div>` : "");
+      h += `<div class="cl"><div class="card"><span class="hd">Claude · since ${day(C.start)}</span>
+          <span class="big">${nC} chats · ${usd(ct.usd)}</span>
+          <span class="sm"><b>${kn(ct.read)}</b> tokens re-read · <b>${kn(ct.write)}</b> newly read · <b>${kn(ct.out)}</b> written · ${Math.round(ct.requests || 0)} replies</span>
+          <span class="sm">per chat ≈ <b>${usd((ct.usd || 0) / Math.max(1, nC))}</b> · <b>${kn(((ct.in || 0) + (ct.write || 0) + (ct.read || 0) + (ct.out || 0)) / Math.max(1, nC))}</b> tokens</span></div>
+        <div class="card"><span class="hd">Your computers · same week</span>
+          <span class="big">${Math.round(lt.runs || 0)} jobs · ${usd(lt.usd)} power</span>
+          <span class="sm"><b>${hr(lt.cpu_h || 0)}</b> CPU · <b>${hr(lt.card_h || 0)}</b> graphics card · ${nJ} kinds · ≈ <b>${(lt.kwh || 0).toFixed(1)} kWh</b></span>
+          <span class="sm">per job ≈ <b>${hr((lt.cpu_h || 0) / Math.max(1, lt.runs || 0))}</b> CPU · <b>${((lt.kwh || 0) / Math.max(1, lt.runs || 0)).toFixed(3)} kWh</b> (${usd((lt.usd || 0) / Math.max(1, lt.runs || 0))})</span></div></div>`;
+      const cm = Math.max(...C.claude.chats.map(c => c.usd), .01), jm = Math.max(...C.local.jobs.map(j => j.kwh), .001);
+      h += `<div class="cl"><div class="card"><span class="hd">Biggest Claude chats</span>` + C.claude.chats.slice(0, 12).map(c => `<div class="crow"><span class="n">${esc(c.subject)}</span><span class="v">${usd(c.usd)}</span>
+          <div class="bar"><b style="width:${Math.max(1, 100 * c.usd / cm)}%"></b></div><span class="f">${esc(c.machine || "")} · ${esc(c.model)} · ${kn(c.tokens)} tokens · ${c.requests} replies · last ${day(c.last)}</span></div>`).join("")
+        + `</div><div class="card"><span class="hd">Biggest jobs on your computers</span>` + (C.local.jobs.length ? C.local.jobs.slice(0, 12).map(j => `<div class="crow"><span class="n">${esc(j.name)}</span><span class="v">${j.kwh.toFixed(2)} kWh</span>
+          <div class="bar"><b style="width:${Math.max(1, 100 * j.kwh / jm)}%;background:var(--ok)"></b></div><span class="f">${j.runs} run${j.runs > 1 ? "s" : ""} · ${hr(j.cpu_h)} CPU${j.card_h ? " · " + hr(j.card_h) + " card" : ""} · ${esc(j.machines.join(", "))}${j.failed ? " · " + j.failed + " not done" : ""}${j.by_claude ? " · sent by Claude" : ""}</span></div>`).join("") : `<div class="sm">No finished jobs this week.</div>`) + `</div></div>`;
+      h += `<div class="facts" style="text-align:center">Claude's dollars are what the same tokens would cost on Anthropic's paid API (the plan doesn't charge per token; it's a size measure). Anthropic doesn't publish how much hardware a token takes, so Claude is counted in tokens, your computers in hours and power (≈ 12 W per busy core, 150 W per busy card, 14¢/kWh). "Re-read" = the chat's earlier conversation Claude reads again each reply.</div>`;
+    }
   }
 
   if (tab === "done") {
