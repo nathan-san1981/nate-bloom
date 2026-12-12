@@ -1,0 +1,7 @@
+{"url": "app://nate-bloom/?box=1", "box": true, "nbbox": true, "play": true, "strip": true, "size": "639x359", "errors": 0}
+OK   box
+OK   nbbox
+OK   play
+OK   strip
+status {"temp": null, "throttled": null, "undervolt": false, "hot": false, "wifi": null, "output": null}
+screenshot /tmp/nb-logs/box/box.png

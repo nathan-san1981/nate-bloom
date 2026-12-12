@@ -1,0 +1,15 @@
+  • electron-builder  version=25.1.8 os=6.8.0-1073-azure
+  • loaded configuration  file=package.json ("build" field)
+  • executing @electron/rebuild  electronVersion=44.12.2 arch=arm64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=arm64
+  • completed installing native dependencies
+  • packaging       platform=linux arch=arm64 electron=44.12.2 appOutDir=dist/linux-arm64-unpacked
+  • downloading     url=https://github.com/electron/electron/releases/download/v44.12.2/electron-v44.12.2-linux-arm64.zip size=124 MB parts=8
+  • downloaded      url=https://github.com/electron/electron/releases/download/v44.12.2/electron-v44.12.2-linux-arm64.zip duration=544ms
+  • building        target=deb arch=arm64 file=dist/NateBloom-pi-1.0.54-arm64.deb
+total 127896
+drwxr-xr-x 3 runner runner      4096 Dec 12 19:21 .
+drwxr-xr-x 9 runner runner      4096 Dec 12 19:18 ..
+-rw-r--r-- 1 runner runner 130943840 Dec 12 19:21 NateBloom-pi-1.0.54-arm64.deb
+-rw-r--r-- 1 runner runner      1280 Dec 12 19:21 builder-debug.yml
+drwxr-xr-x 4 runner runner      4096 Dec 12 19:18 linux-arm64-unpacked
