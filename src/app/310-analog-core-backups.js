@@ -106,7 +106,7 @@ registerProcessor("nb-vcf", NBVcf);`;
     if (ctx.createConstantSource) { const cs = ctx.createConstantSource(); cs.offset.value = (Math.random() * 2 - 1) * NBAN.drift * 4; tgt.forEach(o => cs.connect(o.detune)); cs.start(t); oscs.push(cs); }
   }
   // ---- the Analog bar ----
-  const AN_FILTERED = new Set(["saw", "analog", "vital", "juno", "tyrell", "mono", "sync", "pluck"]);
+  const AN_FILTERED = new Set(["saw", "analog", "vital", "juno", "tyrell", "mono", "sync", "pluck", "cs80"]);
   function anPaint() {
     const bar = document.getElementById("anBar"); if (!bar) return;
     const id = state.engine, show = !!ENGINES[id] && id !== "fm";
